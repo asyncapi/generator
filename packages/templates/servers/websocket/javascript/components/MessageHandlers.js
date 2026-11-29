@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { docline, getOperationMessages } from '@asyncapi/generator-helpers';
+import { getJSDocParam, getOperationMessages } from '@asyncapi/generator-helpers';
 
 /**
  * Builds the JSDoc `@param` lines for the properties of a message's headers or payload schema.
@@ -8,13 +8,13 @@ import { docline, getOperationMessages } from '@asyncapi/generator-helpers';
  * @param {string} scopePropName - The JSDoc name of the parameter that holds the properties, e.g. `options.message.payload`.
  * @returns {string[]} One JSDoc line per property.
  */
-function propertyDoclines(schema, scopePropName) {
+function getSchemaJSDocParams(schema, scopePropName) {
   if (!schema) {
     return [];
   }
   // Why: the Parser returns `undefined`, not an empty map, for a schema without `properties`.
   const properties = schema.properties() || {};
-  return Object.entries(properties).map(([fieldName, field]) => docline(field, fieldName, scopePropName));
+  return Object.entries(properties).map(([fieldName, field]) => getJSDocParam(field, fieldName, scopePropName));
 }
 
 /**
@@ -24,7 +24,7 @@ function propertyDoclines(schema, scopePropName) {
  * @param {object} operation - The AsyncAPI receive operation.
  * @returns {string[]} The JSDoc lines. Empty when the operation has no message.
  */
-function messageDoclines(operation) {
+function getMessageJSDocParams(operation) {
   const messages = getOperationMessages(operation) || [];
   return messages.flatMap((message) => {
     // The payload type is read without checking that the message has a payload, as the source template read it:
@@ -33,8 +33,8 @@ function messageDoclines(operation) {
     return [
       // A payload schema without a type accepts any value, which JSDoc writes as `*`.
       ` * @param {${payload.type() || '*'}} options.message The received message.`,
-      ...propertyDoclines(message.headers(), 'options.message.headers'),
-      ...propertyDoclines(payload, 'options.message.payload')
+      ...getSchemaJSDocParams(message.headers(), 'options.message.headers'),
+      ...getSchemaJSDocParams(payload, 'options.message.payload')
     ];
   });
 }
@@ -50,7 +50,7 @@ function messageDoclines(operation) {
  */
 export function MessageHandlers({ operations }) {
   return operations.map((operation) => {
-    const messageDocs = messageDoclines(operation).map((line) => `\n${line}`).join('');
+    const messageDocs = getMessageJSDocParams(operation).map((line) => `\n${line}`).join('');
 
     return (
       <Text>

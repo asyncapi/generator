@@ -95,13 +95,13 @@ const upperFirst = (inputStr) => {
  * a lower-case letter or a digit.
  *
  * @example
- * kebabCase('WebSockets echo server') // 'web-sockets-echo-server'
- * kebabCase('/chatRoom') // 'chat-room'
+ * toKebabCase('WebSockets echo server') // 'web-sockets-echo-server'
+ * toKebabCase('/chatRoom') // 'chat-room'
  *
  * @param {string} inputStr - The string to convert to kebab-case
  * @returns {string} The converted kebab-case string
  */
-const kebabCase = (inputStr) => {
+const toKebabCase = (inputStr) => {
   return inputStr
     // Put a space before a capital that follows a lower-case letter or a digit: `chatRoom` becomes `chat Room`.
     .replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -118,7 +118,7 @@ const kebabCase = (inputStr) => {
  * @param {string} inputStr - The string to put on one line
  * @returns {string} The string on one line. A falsy value, such as `undefined` or an empty string, is returned unchanged
  */
-const oneLine = (inputStr) => {
+const toSingleLine = (inputStr) => {
   if (!inputStr) {
     return inputStr;
   }
@@ -133,6 +133,6 @@ module.exports = {
   toCamelCase,
   lowerFirst,
   upperFirst,
-  kebabCase,
-  oneLine
+  toKebabCase,
+  toSingleLine
 };

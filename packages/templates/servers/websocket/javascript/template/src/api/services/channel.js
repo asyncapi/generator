@@ -1,5 +1,5 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
-import { kebabCase } from '@asyncapi/generator-helpers';
+import { toKebabCase } from '@asyncapi/generator-helpers';
 import { ConnectHandlers } from '../../../../components/ConnectHandlers';
 import { MessageHandlers } from '../../../../components/MessageHandlers';
 
@@ -23,7 +23,7 @@ export default function ({ asyncapi }) {
     // `publish` what it receives. Every send operation gets a connect handler and every receive operation a message handler.
     const operations = channel.operations();
     // `src/api/routes.js` requires the file by this same name.
-    const fileName = `${kebabCase(channel.id())}.js`;
+    const fileName = `${toKebabCase(channel.id())}.js`;
 
     return (
       <File name={fileName}>

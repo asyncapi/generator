@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getOperationIds, kebabCase } from '@asyncapi/generator-helpers';
+import { getOperationIds, toKebabCase } from '@asyncapi/generator-helpers';
 
 /**
  * Renders the `require` line of every channel's service file, with the handlers of all its operations.
@@ -9,10 +9,10 @@ import { getOperationIds, kebabCase } from '@asyncapi/generator-helpers';
  * @returns {JSX.Element[]} One `Text` component per channel.
  */
 export function ServiceRequires({ channels }) {
-  // The service file of a channel is named `kebabCase(channel.id())`, so the path required here is built the same way.
+  // The service file of a channel is named `toKebabCase(channel.id())`, so the path required here is built the same way.
   return channels.map((channel) => (
     <Text>
-      {`const { ${getOperationIds(channel)} } = require('./services/${kebabCase(channel.id())}');`}
+      {`const { ${getOperationIds(channel)} } = require('./services/${toKebabCase(channel.id())}');`}
     </Text>
   ));
 }

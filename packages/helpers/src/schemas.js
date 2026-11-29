@@ -4,7 +4,7 @@
  *
  * @example
  * // `field` is the schema `{ type: 'integer', description: 'Size of the page' }`
- * docline(field, 'pageSize', 'options.message.headers')
+ * getJSDocParam(field, 'pageSize', 'options.message.headers')
  * // ' * @param {integer} options.message.headers.pageSize - Size of the page'
  *
  * @param {object} field - The AsyncAPI schema object of the property.
@@ -13,7 +13,7 @@
  *
  * @returns {string} The JSDoc line, or several lines separated by line feeds for a property of type `object`.
  */
-const docline = (field, fieldName, scopePropName) => {
+const getJSDocParam = (field, fieldName, scopePropName) => {
   const type = field.type() || 'string';
   const paramName = scopePropName ? `${scopePropName}.${fieldName}` : fieldName;
 
@@ -31,7 +31,7 @@ const docline = (field, fieldName, scopePropName) => {
     // Why: the Parser returns `undefined`, not an empty map, for an object schema without `properties`.
     const properties = field.properties() || {};
     const propertyLines = Object.keys(properties).map((propertyName) => {
-      return docline(properties[propertyName], propertyName, paramName);
+      return getJSDocParam(properties[propertyName], propertyName, paramName);
     });
     return `${line}\n${propertyLines.join('\n')}`;
   }
@@ -41,5 +41,5 @@ const docline = (field, fieldName, scopePropName) => {
 };
 
 module.exports = {
-  docline
+  getJSDocParam
 };

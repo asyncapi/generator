@@ -1,5 +1,5 @@
 import { File } from '@asyncapi/generator-react-sdk';
-import { getInfo, getTitle, kebabCase, oneLine } from '@asyncapi/generator-helpers';
+import { getInfo, getTitle, toKebabCase, toSingleLine } from '@asyncapi/generator-helpers';
 
 /**
  * Generates the package.json of the WebSocket server project.
@@ -12,9 +12,9 @@ import { getInfo, getTitle, kebabCase, oneLine } from '@asyncapi/generator-helpe
 export default function ({ asyncapi }) {
   const info = getInfo(asyncapi);
   const packageJson = {
-    name: kebabCase(getTitle(asyncapi)),
+    name: toKebabCase(getTitle(asyncapi)),
     // Why: the Parser returns undefined for a document without info.description, and JSON.stringify drops an undefined property.
-    description: oneLine(info.description() || '').trim(),
+    description: toSingleLine(info.description() || '').trim(),
     version: info.version(),
     scripts: {
       start: 'node src/api/index.js',

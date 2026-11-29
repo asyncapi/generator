@@ -1,9 +1,9 @@
 {
   "name": "core-template-server-websocket-javascript",
   "private": true,
-  "description": "This is a template generating a javascript websocket server, ported from https://github.com/asyncapi-archived-repos/nodejs-ws-template",
+  "description": "This is a template generating a JavaScript websocket server",
   "scripts": {
-    "test": "jest --coverage --passWithNoTests",
+    "test": "jest --coverage",
     "test:update": "npm run test -- -u",
     "test:integration": "npm --prefix ../test/integration-test run test:javascript",
     "test:integration:update": "npm --prefix ../test/integration-test run test:javascript:update",

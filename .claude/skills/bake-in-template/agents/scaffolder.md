@@ -16,7 +16,7 @@ From the spawn prompt:
 2. **`package.json`.** Start from `SCAFFOLD_BASE/package.json`, then:
    - set `name` to `BAKED_IN_NAME`, the value the build writes. The root `npm install` runs before the build, and without a `name` npm records the folder name in the lockfile, which then fails `npm ci`;
    - remove `version` and `keywords`, and set `private: true`;
-   - `description`: `This is a template generating a <target>[ <stack>] <PROTOCOL> <ROLE>, ported from <SOURCE_URL>`, with the raw segment values and no backticks, e.g. `This is a template generating a javascript http server, ported from https://github.com/<org>/<repo>`. Use `an` before a vowel;
+   - `description`: `This is a template generating a <target>[ <stack>] <PROTOCOL> <ROLE>`, with the raw segment values and no backticks, e.g. `This is a template generating a javascript http server`. Use `an` before a vowel;
    - `author`: `AUTHOR`, exactly as given. The user chose it at `Q-template-author`;
    - `license`: keep the base's `Apache-2.0`. If the source `package.json` `license` is anything else, add `license:<value>` to `unresolved`, and the orchestrator asks the user;
    - `scripts`, where `D` is the number of segments in `TARGET_PATH` (5 for `packages/templates/servers/http/javascript`, 6 with a stack segment) and `U` is `'../'` repeated `D` times:
@@ -34,7 +34,7 @@ From the spawn prompt:
    - `dependencies`: exactly `@asyncapi/generator-react-sdk: "*"`, plus `@asyncapi/generator-helpers` and `@asyncapi/generator-components` at the versions `apps/generator/package.json` pins. Those are the versions the published generator ships. Drop every other runtime dependency of the base (e.g. `ws`, `@asyncapi/keeper`): template code may import only `GENERATOR_DEPS`, and translators report anything else they need;
    - `devDependencies`: copy the base's, except `@asyncapi/generator` and `@asyncapi/modelina`, which only some bases list and the new template doesn't need;
    - the `babel` block: copy the base's.
-3. **`jest.config.js`.** Copy `SCAFFOLD_BASE/jest.config.js`, and change the `require('…/jest.config.base')` path so it climbs `D` levels (`U` + `jest.config.base`). Keep it unchanged when it already does (same depth as the base). Add `testPathIgnorePatterns: ['/node_modules/', '/test/temp/']`: the integration suite generates projects into `test/temp/`, and jest would otherwise run any test file a generated project contains.
+3. **`jest.config.js`.** Copy `SCAFFOLD_BASE/jest.config.js`, and change the `require('…/jest.config.base')` path so it climbs `D` levels (`U` + `jest.config.base`). Keep it unchanged when it already does (same depth as the base).
 4. **`.ageneratorrc`** (YAML):
    - `apiVersion: v3`;
    - `parameters`: copy `source-index.json` `config.parameters` verbatim, only the keys the source sets (`description`, `required`, `default`), then apply any parameter changes listed under "Affects" in `changes.md`;

@@ -40,7 +40,7 @@ npm run example
 
 \`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server answers. Press Ctrl+C to quit.
 
-To connect to another channel, pass its path: \`npm run example -- /<channel>\`.
+To connect to another channel, pass its path, with or without the leading slash: \`npm run example -- <channel>\`.
 
 ## Add your logic
 

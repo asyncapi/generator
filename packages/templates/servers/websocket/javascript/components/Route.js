@@ -12,7 +12,8 @@ import { Text } from '@asyncapi/generator-react-sdk';
  * @returns {JSX.Element} A `Text` component with the `routes.set(...)` statement.
  */
 export function Route({ address, sendOperations, receiveOperations }) {
-  const routePath = address.startsWith('/') ? address : `/${address}`;
+  // JSON.stringify writes the path as a JavaScript string literal, with every quote and backslash escaped.
+  const routePath = JSON.stringify(address.startsWith('/') ? address : `/${address}`);
   const connectCalls = sendOperations
     .map((operation) => `\n  await ${operation.id()}(ws);`)
     .join('');
@@ -35,7 +36,7 @@ export function Route({ address, sendOperations, receiveOperations }) {
 
   return (
     <Text>
-      {`routes.set('${routePath}', async (ws, { path, query }) => {
+      {`routes.set(${routePath}, async (ws, { path, query }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);${messageListener}${connectCalls}
 });`}
     </Text>

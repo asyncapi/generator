@@ -67,6 +67,12 @@ describe('Route component', () => {
   test('adds a leading slash to an address that has none', () => {
     const result = render(<Route address="chatRoom" sendOperations={[]} receiveOperations={[]} />);
 
-    expect(result).toContain('routes.set(\'/chatRoom\', async (ws, { path, query }) => {');
+    expect(result).toContain('routes.set("/chatRoom", async (ws, { path, query }) => {');
+  });
+
+  test('escapes a quote in the address', () => {
+    const result = render(<Route address={'/it\'s "here"'} sendOperations={[]} receiveOperations={[]} />);
+
+    expect(result).toContain('routes.set("/it\'s \\"here\\"", async (ws, { path, query }) => {');
   });
 });

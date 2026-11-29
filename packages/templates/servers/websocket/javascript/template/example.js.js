@@ -37,92 +37,52 @@ const channels = {`}
         {`};
 
 /**
- * Connects to the server at a path and sends the given messages. Then it sends every line typed in the terminal
- * and prints every message the server sends, until Ctrl+C or the server closes the connection.
+ * Connects to the server at a path and sends the messages of that channel. Then it sends every line typed
+ * in the terminal and prints every message the server sends, until Ctrl+C or the server closes the connection.
  *
  * @param {string} path The path of the channel to connect to.
- * @param {string[]} messages The messages to send once connected.
- * @returns {Promise<void>} Resolves when the connection is closed. Rejects when it fails.
  */
-function chat(path, messages) {
-  return new Promise((resolve, reject) => {
-    const connection = new WebSocket(\`ws://localhost:\${config.port}\${path}\`);
-    let terminal;
+function chat(path) {
+  const connection = new WebSocket(\`ws://localhost:\${config.port}\${path}\`);
 
-    // Prints a line above the prompt and keeps what is already typed in it.
-    const print = (...parts) => {
-      if (process.stdout.isTTY) {
-        readline.clearLine(process.stdout, 0);
-        readline.cursorTo(process.stdout, 0);
-      }
-      console.log(...parts);
-      if (terminal) {
-        terminal.prompt(true);
-      }
-    };
+  connection.on('open', () => {
+    console.log(\`Connected to \${path}. Type a message and press Enter to send it. Press Ctrl+C to quit.\`);
+    for (const message of channels[path]) {
+      console.log('sending:', message);
+      connection.send(message);
+    }
 
-    connection.on('error', (error) => {
-      if (terminal) {
-        terminal.close();
+    // Every typed line goes to the server. Closing the terminal or the connection closes the other, which ends the script.
+    const terminal = readline.createInterface({ input: process.stdin });
+    terminal.on('line', (line) => {
+      if (line) {
+        connection.send(line);
       }
-      reject(error);
     });
-    connection.on('message', (data) => {
-      print(\`\${path} server says:\`, data.toString());
-    });
-    connection.on('open', () => {
-      console.log(\`\${path} connected. Type a message and press Enter to send it. Press Ctrl+C to quit.\`);
-      for (const message of messages) {
-        console.log(\`\${path} sending:\`, message);
-        connection.send(message);
-      }
-
-      terminal = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '> ' });
-      terminal.on('line', (line) => {
-        if (line) {
-          connection.send(line);
-        }
-        terminal.prompt();
-      });
-      terminal.on('close', () => {
-        terminal = undefined;
-        connection.close();
-      });
-      terminal.prompt();
-
-      connection.on('close', () => {
-        if (terminal) {
-          terminal.close();
-        }
-        print(\`\${path} disconnected.\`);
-        resolve();
-      });
-    });
+    terminal.on('close', () => connection.close());
+    connection.on('close', () => terminal.close());
+    // Without this, Ctrl+C would stop the script before it closes the connection.
+    process.once('SIGINT', () => terminal.close());
+  });
+  connection.on('message', (data) => console.log('server says:', data.toString()));
+  connection.on('error', (error) => {
+    console.error(error.code === 'ECONNREFUSED' ? 'The example could not connect. Is the server running?' : \`The example failed: \${error.message}\`);
+    process.exitCode = 1;
   });
 }
 
-async function main() {
-  const paths = Object.keys(channels);
-  // The channel to connect to: the first argument of the script, or the first channel of the server.
-  const path = process.argv[2] || paths[0];
+// The channel to connect to: the first argument of the script, with or without its leading slash,
+// or the first channel of the server.
+const paths = Object.keys(channels);
+const argument = process.argv[2] || paths[0] || '';
+const path = argument.startsWith('/') ? argument : \`/\${argument}\`;
 
-  if (!paths.includes(path)) {
-    console.error(paths.length ? \`There is no channel \${path}. The server has: \${paths.join(', ')}\` : 'The server has no channel to connect to.');
-    process.exitCode = 1;
-    return;
-  }
-  if (paths.length > 1) {
-    console.log(\`Connecting to \${path}. To connect to another channel, pass it as an argument: \${paths.join(', ')}\`);
-  }
-
-  await chat(path, channels[path]);
-}
-
-main().catch((error) => {
-  // A refused connection has an error code and no message.
-  console.error('The example failed. Is the server running?', error.message || error.code);
+if (paths.includes(path)) {
+  chat(path);
+} else {
+  console.error(paths.length ? \`There is no channel \${path}. The server has: \${paths.join(', ')}\` : 'The server has no channel to connect to.');
   process.exitCode = 1;
-});`}
+}`}
       </Text>
     </File>
   );

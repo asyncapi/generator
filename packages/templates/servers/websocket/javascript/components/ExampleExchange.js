@@ -19,6 +19,10 @@ function exampleMessage(operation) {
     return placeholder;
   }
   const payload = examples.all()[0].payload();
+  // Why: the payload of a Message Example Object is optional, an example can have only headers.
+  if (payload === undefined) {
+    return placeholder;
+  }
   return typeof payload === 'string' ? payload : JSON.stringify(payload);
 }
 
@@ -30,16 +34,16 @@ function exampleMessage(operation) {
  * @param {object} props - Component props.
  * @param {string} props.address - The address of the channel.
  * @param {object[]} props.receiveOperations - The receive operations of the channel, in document order.
- * @returns {JSX.Element} A `Text` component with the `'<path>': [<messages>],` entry.
+ * @returns {JSX.Element} A `Text` component with the `"<path>": [<messages>],` entry.
  */
 export function ExampleExchange({ address, receiveOperations }) {
   const routePath = address.startsWith('/') ? address : `/${address}`;
-  // JSON.stringify writes each message as a JavaScript string literal, with every quote and line break escaped.
+  // JSON.stringify writes the path and each message as a JavaScript string literal, with every quote and line break escaped.
   const messages = receiveOperations.map((operation) => JSON.stringify(exampleMessage(operation))).join(', ');
 
   return (
     <Text indent={2}>
-      {`'${routePath}': [${messages}],`}
+      {`${JSON.stringify(routePath)}: [${messages}],`}
     </Text>
   );
 }

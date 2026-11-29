@@ -25,8 +25,7 @@ export function Route({ address, sendOperations, receiveOperations }) {
   ws.on('message', async (data, isBinary) => {
     // ws passes every frame as a Buffer. A text frame goes to the handler as a string.
     const msg = isBinary ? data : data.toString();
-    console.log(\`\${util.styleText('yellow', path)} message was received:\`);
-    console.log(util.inspect(msg, { depth: null, colors: true }));
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
     try {${messageCalls}
     } catch (err) {
       console.error(err);

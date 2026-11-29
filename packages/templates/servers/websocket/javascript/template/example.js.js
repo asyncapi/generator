@@ -2,8 +2,9 @@ import { File, Text } from '@asyncapi/generator-react-sdk';
 import { ExampleExchange } from '../components/ExampleExchange';
 
 /**
- * Generates `example.js`, a client script that talks to the running generated server:
- * it connects to every channel, sends one message for every operation the server receives and prints the answers.
+ * Generates `example.js`, an interactive client script that talks to the running generated server:
+ * it connects to one channel, sends one message for every operation the server receives on it,
+ * then sends every line typed in the terminal and prints the answers.
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
@@ -24,44 +25,98 @@ export default function ({ asyncapi }) {
   return (
     <File name="example.js">
       <Text>
-        {`const WebSocket = require('ws');
+        {`const readline = require('readline');
+const WebSocket = require('ws');
 const config = require('./src/lib/config');
 
-// How long the example waits for the answers of the server before it closes a connection.
-const WAIT_FOR_ANSWERS_MS = 1000;
+// The channels of the server, each with the messages the example sends as soon as it connects.
+const channels = {`}
+      </Text>
+      {exchanges}
+      <Text>
+        {`};
 
 /**
- * Connects to the server at a path, prints every message the server sends, sends the given messages and closes the connection.
+ * Connects to the server at a path and sends the given messages. Then it sends every line typed in the terminal
+ * and prints every message the server sends, until Ctrl+C or the server closes the connection.
  *
  * @param {string} path The path of the channel to connect to.
  * @param {string[]} messages The messages to send once connected.
  * @returns {Promise<void>} Resolves when the connection is closed. Rejects when it fails.
  */
-function exchangeMessages(path, messages) {
+function chat(path, messages) {
   return new Promise((resolve, reject) => {
     const connection = new WebSocket(\`ws://localhost:\${config.port}\${path}\`);
+    let terminal;
 
-    connection.on('error', reject);
-    connection.on('close', resolve);
+    // Prints a line above the prompt and keeps what is already typed in it.
+    const print = (...parts) => {
+      if (process.stdout.isTTY) {
+        readline.clearLine(process.stdout, 0);
+        readline.cursorTo(process.stdout, 0);
+      }
+      console.log(...parts);
+      if (terminal) {
+        terminal.prompt(true);
+      }
+    };
+
+    connection.on('error', (error) => {
+      if (terminal) {
+        terminal.close();
+      }
+      reject(error);
+    });
     connection.on('message', (data) => {
-      console.log(\`\${path} server says:\`, data.toString());
+      print(\`\${path} server says:\`, data.toString());
     });
     connection.on('open', () => {
-      console.log(\`\${path} connected.\`);
+      console.log(\`\${path} connected. Type a message and press Enter to send it. Press Ctrl+C to quit.\`);
       for (const message of messages) {
         console.log(\`\${path} sending:\`, message);
         connection.send(message);
       }
-      setTimeout(() => connection.close(), WAIT_FOR_ANSWERS_MS);
+
+      terminal = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '> ' });
+      terminal.on('line', (line) => {
+        if (line) {
+          connection.send(line);
+        }
+        terminal.prompt();
+      });
+      terminal.on('close', () => {
+        terminal = undefined;
+        connection.close();
+      });
+      terminal.prompt();
+
+      connection.on('close', () => {
+        if (terminal) {
+          terminal.close();
+        }
+        print(\`\${path} disconnected.\`);
+        resolve();
+      });
     });
   });
 }
 
-async function main() {`}
-      </Text>
-      {exchanges}
-      <Text>
-        {`}
+async function main() {
+  const paths = Object.keys(channels);
+  // The channel to connect to: the first argument of the script, or the first channel of the server.
+  const path = process.argv[2] || paths[0];
+
+  if (!paths.includes(path)) {
+    console.error(paths.length ? \`There is no channel \${path}. The server has: \${paths.join(', ')}\` : 'The server has no channel to connect to.');
+    process.exitCode = 1;
+    return;
+  }
+  if (paths.length > 1) {
+    console.log(\`Connecting to \${path}. To connect to another channel, pass it as an argument: \${paths.join(', ')}\`);
+  }
+
+  await chat(path, channels[path]);
+}
 
 main().catch((error) => {
   // A refused connection has an error code and no message.

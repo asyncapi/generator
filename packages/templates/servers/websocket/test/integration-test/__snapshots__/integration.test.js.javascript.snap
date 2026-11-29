@@ -69,7 +69,9 @@ With the server running, in a second terminal:
 npm run example
 \`\`\`
 
-\`example.js\` connects to every channel, sends one message for every operation the server receives and prints what the server answers.
+\`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server answers. Press Ctrl+C to quit.
+
+To connect to another channel, pass its path: \`npm run example -- /<channel>\`.
 
 ## Add your logic
 
@@ -175,41 +177,95 @@ service.handleEchoMessage = async (ws, { message, path, query }) => {
 `;
 
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: example.js 1`] = `
-"const WebSocket = require('ws');
+"const readline = require('readline');
+const WebSocket = require('ws');
 const config = require('./src/lib/config');
 
-// How long the example waits for the answers of the server before it closes a connection.
-const WAIT_FOR_ANSWERS_MS = 1000;
+// The channels of the server, each with the messages the example sends as soon as it connects.
+const channels = {
+  '/': [\\"test\\"],
+};
 
 /**
- * Connects to the server at a path, prints every message the server sends, sends the given messages and closes the connection.
+ * Connects to the server at a path and sends the given messages. Then it sends every line typed in the terminal
+ * and prints every message the server sends, until Ctrl+C or the server closes the connection.
  *
  * @param {string} path The path of the channel to connect to.
  * @param {string[]} messages The messages to send once connected.
  * @returns {Promise<void>} Resolves when the connection is closed. Rejects when it fails.
  */
-function exchangeMessages(path, messages) {
+function chat(path, messages) {
   return new Promise((resolve, reject) => {
     const connection = new WebSocket(\`ws://localhost:\${config.port}\${path}\`);
+    let terminal;
 
-    connection.on('error', reject);
-    connection.on('close', resolve);
+    // Prints a line above the prompt and keeps what is already typed in it.
+    const print = (...parts) => {
+      if (process.stdout.isTTY) {
+        readline.clearLine(process.stdout, 0);
+        readline.cursorTo(process.stdout, 0);
+      }
+      console.log(...parts);
+      if (terminal) {
+        terminal.prompt(true);
+      }
+    };
+
+    connection.on('error', (error) => {
+      if (terminal) {
+        terminal.close();
+      }
+      reject(error);
+    });
     connection.on('message', (data) => {
-      console.log(\`\${path} server says:\`, data.toString());
+      print(\`\${path} server says:\`, data.toString());
     });
     connection.on('open', () => {
-      console.log(\`\${path} connected.\`);
+      console.log(\`\${path} connected. Type a message and press Enter to send it. Press Ctrl+C to quit.\`);
       for (const message of messages) {
         console.log(\`\${path} sending:\`, message);
         connection.send(message);
       }
-      setTimeout(() => connection.close(), WAIT_FOR_ANSWERS_MS);
+
+      terminal = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: '> ' });
+      terminal.on('line', (line) => {
+        if (line) {
+          connection.send(line);
+        }
+        terminal.prompt();
+      });
+      terminal.on('close', () => {
+        terminal = undefined;
+        connection.close();
+      });
+      terminal.prompt();
+
+      connection.on('close', () => {
+        if (terminal) {
+          terminal.close();
+        }
+        print(\`\${path} disconnected.\`);
+        resolve();
+      });
     });
   });
 }
 
 async function main() {
-  await exchangeMessages('/', [\\"test\\"]);
+  const paths = Object.keys(channels);
+  // The channel to connect to: the first argument of the script, or the first channel of the server.
+  const path = process.argv[2] || paths[0];
+
+  if (!paths.includes(path)) {
+    console.error(paths.length ? \`There is no channel \${path}. The server has: \${paths.join(', ')}\` : 'The server has no channel to connect to.');
+    process.exitCode = 1;
+    return;
+  }
+  if (paths.length > 1) {
+    console.log(\`Connecting to \${path}. To connect to another channel, pass it as an argument: \${paths.join(', ')}\`);
+  }
+
+  await chat(path, channels[path]);
 }
 
 main().catch((error) => {
@@ -295,8 +351,7 @@ routes.set('/', async (ws, { path, query }) => {
   ws.on('message', async (data, isBinary) => {
     // ws passes every frame as a Buffer. A text frame goes to the handler as a string.
     const msg = isBinary ? data : data.toString();
-    console.log(\`\${util.styleText('yellow', path)} message was received:\`);
-    console.log(util.inspect(msg, { depth: null, colors: true }));
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
     try {
       await handleEchoMessage(ws, { message: msg, path, query });
     } catch (err) {

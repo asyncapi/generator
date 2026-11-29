@@ -38,7 +38,9 @@ With the server running, in a second terminal:
 npm run example
 \`\`\`
 
-\`example.js\` connects to every channel, sends one message for every operation the server receives and prints what the server answers.
+\`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server answers. Press Ctrl+C to quit.
+
+To connect to another channel, pass its path: \`npm run example -- /<channel>\`.
 
 ## Add your logic
 

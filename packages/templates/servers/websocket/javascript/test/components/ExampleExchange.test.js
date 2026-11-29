@@ -18,18 +18,18 @@ describe('ExampleExchange component', () => {
     const result = render(<ExampleExchange address="/test" receiveOperations={receiveOperations} />);
 
     // The messages of the fixture have no examples, so each message is a placeholder that names its operation.
-    expect(result).toBe('  await exchangeMessages(\'/test\', ["TODO: replace with a message for receiveMessage", "TODO: replace with a message for receiveNotification"]);\n');
+    expect(result).toBe('  \'/test\': ["TODO: replace with a message for receiveMessage", "TODO: replace with a message for receiveNotification"],\n');
   });
 
   test('sends nothing when the channel has no receive operation', () => {
     const result = render(<ExampleExchange address="/test" receiveOperations={[]} />);
 
-    expect(result).toBe('  await exchangeMessages(\'/test\', []);\n');
+    expect(result).toBe('  \'/test\': [],\n');
   });
 
   test('adds a leading slash to an address that has none', () => {
     const result = render(<ExampleExchange address="chatRoom" receiveOperations={[]} />);
 
-    expect(result).toBe('  await exchangeMessages(\'/chatRoom\', []);\n');
+    expect(result).toBe('  \'/chatRoom\': [],\n');
   });
 });

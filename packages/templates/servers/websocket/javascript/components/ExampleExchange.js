@@ -23,13 +23,14 @@ function exampleMessage(operation) {
 }
 
 /**
- * Renders the call in `example.js` that talks to one channel of the generated server:
- * it connects to the channel and sends one message for every receive operation of the channel.
+ * Renders the entry of one channel in the `channels` object of `example.js`:
+ * the path of the channel, with one message for every receive operation of the channel.
+ * The example sends these messages as soon as it connects to the channel.
  *
  * @param {object} props - Component props.
  * @param {string} props.address - The address of the channel.
  * @param {object[]} props.receiveOperations - The receive operations of the channel, in document order.
- * @returns {JSX.Element} A `Text` component with the `exchangeMessages(...)` call.
+ * @returns {JSX.Element} A `Text` component with the `'<path>': [<messages>],` entry.
  */
 export function ExampleExchange({ address, receiveOperations }) {
   const routePath = address.startsWith('/') ? address : `/${address}`;
@@ -38,7 +39,7 @@ export function ExampleExchange({ address, receiveOperations }) {
 
   return (
     <Text indent={2}>
-      {`await exchangeMessages('${routePath}', [${messages}]);`}
+      {`'${routePath}': [${messages}],`}
     </Text>
   );
 }

@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getMessageExamples, getOperationMessages } from '@asyncapi/generator-helpers';
+import { getMessageExamples, getOperationMessages, getRoutePath } from '@asyncapi/generator-helpers';
 
 /**
  * Picks the message that the example sends for one receive operation:
@@ -32,12 +32,13 @@ function exampleMessage(operation) {
  * The example sends these messages as soon as it connects to the channel.
  *
  * @param {object} props - Component props.
+ * @param {string} [props.pathname] - The pathname of the server, which the path of the channel starts with.
  * @param {string} props.address - The address of the channel.
  * @param {object[]} props.receiveOperations - The receive operations of the channel, in document order.
  * @returns {JSX.Element} A `Text` component with the `"<path>": [<messages>],` entry.
  */
-export function ExampleExchange({ address, receiveOperations }) {
-  const routePath = address.startsWith('/') ? address : `/${address}`;
+export function ExampleExchange({ pathname, address, receiveOperations }) {
+  const routePath = getRoutePath(pathname, address);
   // JSON.stringify writes the path and each message as a JavaScript string literal, with every quote and line break escaped.
   const messages = receiveOperations.map((operation) => JSON.stringify(exampleMessage(operation))).join(', ');
 

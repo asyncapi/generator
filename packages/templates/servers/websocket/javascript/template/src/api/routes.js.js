@@ -1,30 +1,28 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
+import { getServer, getServerChannels } from '@asyncapi/generator-helpers';
 import { ServiceRequires } from '../../../components/ServiceRequires';
 import { Route } from '../../../components/Route';
 
 /**
- * Generates `src/api/routes.js`, which exports a `Map` of route path to connection handler, one entry per channel.
+ * Generates `src/api/routes.js`, which exports a `Map` of route path to connection handler, one entry per channel of the selected server.
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
+ * @param {object} context.params - Template parameters; `server` names the server whose channels get a route and whose pathname every route path starts with.
  * @returns {JSX.Element} A `File` component containing the generated routes.
+ * @throws {Error} If the document has no servers or `params.server` names none of them.
  */
-export default function ({ asyncapi }) {
-  // Why: an AsyncAPI 3 channel may have no address (`address: null`, or no `address` field). Such a channel
-  // has no path a client can connect to, so it gets no route here, as it gets no service file.
-  const channels = asyncapi.channels().all().filter((channel) => {
-    const address = channel.address();
-    return address !== null && address !== undefined;
-  });
+export default function ({ asyncapi, params }) {
+  const server = getServer(asyncapi.servers(), params.server);
+  const pathname = server.pathname();
+  const channels = getServerChannels(server);
 
   const routes = channels.map((channel) => {
-    // Why: the source template was written for the AsyncAPI 2.x API. It called the `subscribe` handler when a client
-    // connects and the `publish` handler for each message. A 2.x `subscribe` is what the application sends and
-    // a 2.x `publish` is what it receives, so these are the channel's send and receive operations.
     const operations = channel.operations();
 
     return (
       <Route
+        pathname={pathname}
         address={channel.address()}
         sendOperations={operations.filterBySend()}
         receiveOperations={operations.filterByReceive()}
@@ -36,11 +34,9 @@ export default function ({ asyncapi }) {
     <File name="routes.js">
       <Text>{'const util = require(\'util\');'}</Text>
       <ServiceRequires channels={channels} />
-      <Text>
-        {`const routes = new Map();
-module.exports = routes;`}
-      </Text>
+      <Text newLines={2}>{'\nconst routes = new Map();'}</Text>
       {routes}
+      <Text>{'module.exports = routes;'}</Text>
     </File>
   );
 }

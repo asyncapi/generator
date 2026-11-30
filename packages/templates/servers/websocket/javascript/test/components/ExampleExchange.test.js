@@ -57,6 +57,12 @@ describe('ExampleExchange component', () => {
     expect(result).toBe('  "/chatRoom": [],\n');
   });
 
+  test('starts the path with the pathname of the server', () => {
+    const result = render(<ExampleExchange pathname="/ws" address="/test" receiveOperations={[]} />);
+
+    expect(result).toBe('  "/ws/test": [],\n');
+  });
+
   test('escapes a quote in the address', () => {
     const result = render(<ExampleExchange address={'/it\'s "here"'} receiveOperations={[]} />);
 

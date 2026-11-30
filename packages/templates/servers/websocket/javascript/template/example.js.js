@@ -1,4 +1,5 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
+import { getServer, getServerChannels } from '@asyncapi/generator-helpers';
 import { ExampleExchange } from '../components/ExampleExchange';
 
 /**
@@ -8,18 +9,18 @@ import { ExampleExchange } from '../components/ExampleExchange';
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
+ * @param {object} context.params - Template parameters; `server` names the server whose channels the example lists and whose pathname every channel path starts with.
  * @returns {JSX.Element} A `File` component containing the example.
+ * @throws {Error} If the document has no servers or `params.server` names none of them.
  */
-export default function ({ asyncapi }) {
-  // Why: an AsyncAPI 3 channel may have no address (`address: null`, or no `address` field). Such a channel
-  // has no route in the generated server, so the example doesn't connect to it.
-  const channels = asyncapi.channels().all().filter((channel) => {
-    const address = channel.address();
-    return address !== null && address !== undefined;
-  });
+export default function ({ asyncapi, params }) {
+  const server = getServer(asyncapi.servers(), params.server);
+  const pathname = server.pathname();
+  // The same channels that have a route in the generated server.
+  const channels = getServerChannels(server);
 
   const exchanges = channels.map((channel) => (
-    <ExampleExchange address={channel.address()} receiveOperations={channel.operations().filterByReceive()} />
+    <ExampleExchange pathname={pathname} address={channel.address()}receiveOperations={channel.operations().filterByReceive()} />
   ));
 
   return (

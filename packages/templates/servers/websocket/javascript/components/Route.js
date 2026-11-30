@@ -1,4 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
+import { getRoutePath } from '@asyncapi/generator-helpers';
 
 /**
  * Renders the route of one channel: its route path and the handler called for each client that connects to it.
@@ -6,17 +7,20 @@ import { Text } from '@asyncapi/generator-react-sdk';
  * and the handler of every receive operation for each message the client sends.
  *
  * @param {object} props - Component props.
+ * @param {string} [props.pathname] - The pathname of the server, which the route path starts with.
  * @param {string} props.address - The address of the channel.
  * @param {object[]} props.sendOperations - The send operations of the channel, in document order.
  * @param {object[]} props.receiveOperations - The receive operations of the channel, in document order.
  * @returns {JSX.Element} A `Text` component with the `routes.set(...)` statement.
  */
-export function Route({ address, sendOperations, receiveOperations }) {
+export function Route({ pathname, address, sendOperations, receiveOperations }) {
   // JSON.stringify writes the path as a JavaScript string literal, with every quote and backslash escaped.
-  const routePath = JSON.stringify(address.startsWith('/') ? address : `/${address}`);
+  const routePath = JSON.stringify(getRoutePath(pathname, address));
   const connectCalls = sendOperations
     .map((operation) => `\n  await ${operation.id()}(ws);`)
     .join('');
+  // A blank line separates the message listener from the send handlers that follow it.
+  const listenerGap = sendOperations.length > 0 && receiveOperations.length > 0 ? '\n' : '';
   const messageCalls = receiveOperations
     .map((operation) => `\n      await ${operation.id()}(ws, { message: msg, path, query });`)
     .join('');
@@ -35,9 +39,9 @@ export function Route({ address, sendOperations, receiveOperations }) {
     : '';
 
   return (
-    <Text>
+    <Text newLines={2}>
       {`routes.set(${routePath}, async (ws, { path, query }) => {
-  console.log(\`\${util.styleText('yellow', path)} client connected.\`);${messageListener}${connectCalls}
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);${messageListener}${listenerGap}${connectCalls}
 });`}
     </Text>
   );

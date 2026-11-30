@@ -1,6 +1,6 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getServerUrl, getServer, getServerHost, getServerProtocol, getServerPort } = require('@asyncapi/generator-helpers');
+const { getServerUrl, getServer, getServerHost, getServerProtocol, getServerPort, getRoutePath, getServerChannels } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
@@ -209,5 +209,82 @@ describe('getServerPort integration test with AsyncAPI', () => {
     const serverPort = getServerPort(server);
 
     expect(serverPort).toBeUndefined();
+  });
+});
+
+describe('getRoutePath integration test with AsyncAPI', () => {
+  let servers;
+  let channels;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    servers = parseResult.document.servers();
+    channels = parseResult.document.channels();
+  });
+
+  it('should return the address when the server has no pathname', () => {
+    const routePath = getRoutePath(servers.get('withoutPathName').pathname(), channels.get('wsBindingNoQuery').address());
+
+    expect(routePath).toBe('/no-query');
+  });
+
+  it('should put the pathname of the server before the address', () => {
+    const routePath = getRoutePath(servers.get('withPathname').pathname(), channels.get('wsBindingNoQuery').address());
+
+    expect(routePath).toBe('/v1/marketdata/no-query');
+  });
+
+  it('should add a leading slash to an address that has none', () => {
+    const address = channels.get('marketDataV1').address();
+
+    expect(getRoutePath(undefined, address)).toBe(`/${address}`);
+    expect(getRoutePath(servers.get('withPathname').pathname(), address)).toBe(`/v1/marketdata/${address}`);
+  });
+
+  // The fixture has no pathname with a slash at its end or without one at its start, and the helper takes plain strings,
+  // so the cases below pass the strings directly.
+  it('should give the same path whether or not the pathname has a slash at its ends', () => {
+    expect(getRoutePath('/v1/', '/chat')).toBe('/v1/chat');
+    expect(getRoutePath('v1', '/chat')).toBe('/v1/chat');
+  });
+
+  it('should treat a pathname of only a slash as no pathname', () => {
+    expect(getRoutePath('/', '/chat')).toBe('/chat');
+    expect(getRoutePath('/', '/')).toBe('/');
+  });
+
+  it('should give the pathname itself for the channel at the root', () => {
+    expect(getRoutePath('/v1', '/')).toBe('/v1');
+  });
+
+  it('should keep a pathname of several segments', () => {
+    expect(getRoutePath('/api/v1', '/chat')).toBe('/api/v1/chat');
+  });
+});
+
+describe('getServerChannels integration test with AsyncAPI', () => {
+  let servers;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    servers = parseResult.document.servers();
+  });
+
+  const getChannelIds = (serverName) => getServerChannels(servers.get(serverName)).map((channel) => channel.id());
+
+  it('should return a channel that names the server', () => {
+    expect(getChannelIds('withPort')).toContain('onlyOnServerWithPort');
+  });
+
+  it('should not return a channel that names only another server', () => {
+    expect(getChannelIds('withPathname')).not.toContain('onlyOnServerWithPort');
+  });
+
+  it('should return the channels that name no server, in document order', () => {
+    expect(getChannelIds('withPathname')).toEqual(['marketDataV1', 'wsBindingNoQuery', 'wsBindingEmptyQuery', 'marketDataV1NoBinding']);
+  });
+
+  it('should not return a channel without an address', () => {
+    expect(getChannelIds('withPort')).not.toContain('emptyChannel');
   });
 });

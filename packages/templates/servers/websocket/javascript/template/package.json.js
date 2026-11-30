@@ -20,6 +20,10 @@ export default function ({ asyncapi }) {
       start: 'node src/api/index.js',
       example: 'node example.js'
     },
+    // src/api/index.js calls URL.parse, which Node.js has from version 22.1.0.
+    engines: {
+      node: '>=22.1.0'
+    },
     dependencies: {
       ws: '^8'
     }

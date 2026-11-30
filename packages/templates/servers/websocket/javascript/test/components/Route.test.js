@@ -70,6 +70,12 @@ describe('Route component', () => {
     expect(result).toContain('routes.set("/chatRoom", async (ws, { path, query }) => {');
   });
 
+  test('starts the route path with the pathname of the server', () => {
+    const result = render(<Route pathname="/ws" address="/test" sendOperations={[]} receiveOperations={[]} />);
+
+    expect(result).toContain('routes.set("/ws/test", async (ws, { path, query }) => {');
+  });
+
   test('escapes a quote in the address', () => {
     const result = render(<Route address={'/it\'s "here"'} sendOperations={[]} receiveOperations={[]} />);
 

@@ -9,3 +9,5 @@ You can test this template:
 6. In a second terminal, run the example against it from the same folder: `node example.js`. It sends an example message, then sends every line you type and prints what the server answers. Press Ctrl+C to quit
 
 > The server listens on the port written in the host of the selected server in the AsyncAPI document, or on port 3000 when the host has none. Set the `PORT` environment variable to use another port, for the server and for the example. Any WebSocket client can then connect at `ws://localhost:<port>/`.
+>
+> The path of each channel is the `pathname` of the selected server followed by the address of the channel: a server with `pathname: /v1` and a channel with `address: /chat` give `ws://localhost:<port>/v1/chat`. A channel that lists `servers` gets a route only when the selected server is one of them.

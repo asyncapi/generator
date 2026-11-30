@@ -308,6 +308,9 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
     \\"start\\": \\"node src/api/index.js\\",
     \\"example\\": \\"node example.js\\"
   },
+  \\"engines\\": {
+    \\"node\\": \\">=22.1.0\\"
+  },
   \\"dependencies\\": {
     \\"ws\\": \\"^8\\"
   }
@@ -318,8 +321,9 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: routes.js 1`] = `
 "const util = require('util');
 const { sendTimeStampMessage, handleEchoMessage } = require('./services/echo');
+
 const routes = new Map();
-module.exports = routes;
+
 routes.set(\\"/\\", async (ws, { path, query }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
@@ -333,7 +337,10 @@ routes.set(\\"/\\", async (ws, { path, query }) => {
       console.error(err);
     }
   });
+
   await sendTimeStampMessage(ws);
 });
+
+module.exports = routes;
 "
 `;

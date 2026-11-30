@@ -95,12 +95,52 @@ const getServerPort = (server) => {
   return Number(portMatch[1]);
 };
 
+/**
+ * Get the path that a client connects to for one channel: the pathname of the server, then the address of the channel.
+ *
+ * @param {string} [pathname] - The pathname of the server. A server may have none.
+ * @param {string} address - The address of the channel.
+ *
+ * @returns {string} - The path, with a leading slash.
+ */
+const getRoutePath = (pathname, address) => {
+  const channelPath = address.startsWith('/') ? address : `/${address}`;
+  // Why: an AsyncAPI 3 server `pathname` is optional (Server Object, `pathname`), and nothing stops it from ending
+  // with a slash. Without its slashes at both ends, `/v1`, `/v1/` and `v1` all give the same base path.
+  const basePath = (pathname || '').replace(/^\/+|\/+$/g, '');
+  if (!basePath) {
+    return channelPath;
+  }
+  // The channel at `/` is the server pathname itself: `/v1`, not `/v1/`.
+  return channelPath === '/' ? `/${basePath}` : `/${basePath}${channelPath}`;
+};
+
+/**
+ * Get the channels that a client can connect to on a server: the channels available on the server that have an address.
+ *
+ * @param {object} server - The AsyncAPI server object.
+ *
+ * @returns {object[]} - The AsyncAPI channel objects, in document order.
+ */
+const getServerChannels = (server) => {
+  // Why: an AsyncAPI 3 channel names the servers it is available on (Channel Object, `servers`), and a channel
+  // without the field is available on every server. `server.channels()` of the Parser applies this rule.
+  return server.channels().all().filter((channel) => {
+    // Why: an AsyncAPI 3 channel can have no address (Channel Object, `address`: `null`, or no field at all).
+    // Such a channel has no path a client can connect to.
+    const address = channel.address();
+    return address !== null && address !== undefined;
+  });
+};
+
 module.exports = {
   getServerUrl,
   getServer,
   getServerHost,
   getServerProtocol,
-  getServerPort
+  getServerPort,
+  getRoutePath,
+  getServerChannels
 };
 
 //TODO: this separate file for helpers for servers represents approach to keep all helpers in separate files related to extractions of data from specific high level AsyncAPI objects. Here we will have more helpers for example related to variables extraction from servers, security, etc.

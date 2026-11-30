@@ -125,6 +125,11 @@ channels:
   marketDataV1NoBinding:
     address: '/'
 
+  onlyOnServerWithPort:
+    address: '/only-on-server-with-port'
+    servers:
+      - $ref: '#/servers/withPort'
+
 operations:
   noMessage:
     action: send

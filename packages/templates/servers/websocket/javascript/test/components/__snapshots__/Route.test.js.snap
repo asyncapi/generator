@@ -15,8 +15,10 @@ exports[`Route component calls every send handler on connect and every receive h
       console.error(err);
     }
   });
+
   await sendMessage(ws);
   await sendNotification(ws);
 });
+
 "
 `;

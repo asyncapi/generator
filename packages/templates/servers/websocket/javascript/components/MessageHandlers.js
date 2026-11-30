@@ -27,12 +27,11 @@ function getSchemaJSDocParams(schema, scopePropName) {
 function getMessageJSDocParams(operation) {
   const messages = getOperationMessages(operation) || [];
   return messages.flatMap((message) => {
-    // The payload type is read without checking that the message has a payload, as the source template read it:
-    // generation fails for a message without one.
+    // Why: the Parser returns `undefined` for a message without a `payload` (AsyncAPI 3 Message Object, `payload` is optional).
     const payload = message.payload();
     return [
-      // A payload schema without a type accepts any value, which JSDoc writes as `*`.
-      ` * @param {${payload.type() || '*'}} options.message The received message.`,
+      // A message without a payload, or a payload schema without a type, accepts any value, which JSDoc writes as `*`.
+      ` * @param {${payload?.type() || '*'}} options.message The received message.`,
       ...getSchemaJSDocParams(message.headers(), 'options.message.headers'),
       ...getSchemaJSDocParams(payload, 'options.message.payload')
     ];

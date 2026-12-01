@@ -1,6 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getRoutePath } from '@asyncapi/generator-helpers';
-import { toPropertyAccess, toStringLiteral } from '../helpers/javascript';
+import { getRoutePath, toJSPropertyAccess, toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
  * Renders the route of one channel: its route path and the handler called for each client that connects to it.
@@ -20,13 +19,13 @@ import { toPropertyAccess, toStringLiteral } from '../helpers/javascript';
 export function Route({ pathname, address, fileName, sendOperations, receiveOperations }) {
   // JSON.stringify writes the path as a JavaScript string literal, with every quote and backslash escaped.
   const routePath = JSON.stringify(getRoutePath(pathname, address));
-  const service = `services[${toStringLiteral(fileName)}]`;
+  const service = `services[${toJSStringLiteral(fileName)}]`;
   const connectCalls = sendOperations
-    .map((operation) => `\n  await ${service}${toPropertyAccess(operation.id())}(ws);`)
+    .map((operation) => `\n  await ${service}${toJSPropertyAccess(operation.id())}(ws);`)
     .join('');
   // A blank line separates the message listener from the send handlers that follow it.
   const listenerGap = sendOperations.length > 0 && receiveOperations.length > 0 ? '\n' : '';
-  const messageHandlers = receiveOperations.map((operation) => `${service}${toPropertyAccess(operation.id())}`).join(', ');
+  const messageHandlers = receiveOperations.map((operation) => `${service}${toJSPropertyAccess(operation.id())}`).join(', ');
   // WebSocket doesn't tell which operation a message belongs to, so the route calls every receive handler.
   const sharedMessageNote = receiveOperations.length > 1
     ? '\n    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.'

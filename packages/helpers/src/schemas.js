@@ -1,13 +1,4 @@
-/**
- * Write a value of the AsyncAPI document so that it can go into a block comment: every `*` + `/` pair,
- * which would end the comment, gets a backslash between the two characters.
- *
- * @param {*} value - A text, or a value that is written as text, such as a default value.
- * @returns {string} The text, without the end of a block comment in it.
- */
-const escapeCommentEnd = (value) => {
-  return String(value).replaceAll('*/', '*\\/');
-};
+const { escapeCommentEnd } = require('./utils');
 
 /**
  * Build the lines of `getJSDocParam` for one property, knowing the object schemas that the property is inside of.

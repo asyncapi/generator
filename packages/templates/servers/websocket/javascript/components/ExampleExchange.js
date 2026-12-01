@@ -1,6 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getMessageExamples, getOperationMessages, getRoutePath } from '@asyncapi/generator-helpers';
-import { toStringLiteral } from '../helpers/javascript';
+import { getMessageExamples, getOperationMessages, getRoutePath, toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
  * Picks the message that the example sends for one receive operation:
@@ -60,10 +59,10 @@ function fillParameters(address, parameters) {
  * @returns {JSX.Element} A `Text` component with the `'<route path>': { path: '<path>', messages: [<messages>] },` entry.
  */
 export function ExampleExchange({ pathname, address, parameters = [], receiveOperations }) {
-  const routePath = toStringLiteral(getRoutePath(pathname, address));
-  const path = toStringLiteral(getRoutePath(pathname, fillParameters(address, parameters)));
+  const routePath = toJSStringLiteral(getRoutePath(pathname, address));
+  const path = toJSStringLiteral(getRoutePath(pathname, fillParameters(address, parameters)));
   const messages = receiveOperations
-    .map((operation) => `\n    ${toStringLiteral(exampleMessage(operation))}, // ${operation.id()}`)
+    .map((operation) => `\n    ${toJSStringLiteral(exampleMessage(operation))}, // ${operation.id()}`)
     .join('');
   // The closing bracket of a channel with messages goes on its own line.
   const closing = receiveOperations.length > 0 ? '\n  ]' : ']';

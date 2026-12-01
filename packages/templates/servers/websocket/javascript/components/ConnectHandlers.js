@@ -1,6 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { toSingleLine } from '@asyncapi/generator-helpers';
-import { escapeCommentEnd, toPropertyAccess, toStringLiteral } from '../helpers/javascript';
+import { escapeCommentEnd, toJSPropertyAccess, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
 
 /**
  * Renders one connect handler for every send operation of a channel.
@@ -22,8 +21,8 @@ export function ConnectHandlers({ operations }) {
  * ${escapeCommentEnd(toSingleLine(operation.summary() || operation.description() || '').trim())}
  * @param {object} ws WebSocket connection.
  */
-service${toPropertyAccess(operation.id())} = async (ws) => {
-  ws.send(${toStringLiteral(message)});
+service${toJSPropertyAccess(operation.id())} = async (ws) => {
+  ws.send(${toJSStringLiteral(message)});
 };`}
       </Text>
     );

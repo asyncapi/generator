@@ -1,6 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getChannelFileName } from '@asyncapi/generator-helpers';
-import { toStringLiteral } from '../helpers/javascript';
+import { getChannelFileName, toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
  * Renders the `services` object of `src/api/routes.js`: the service file of every channel, by its file name.
@@ -16,7 +15,7 @@ export function ServiceRequires({ channels }) {
   }
   const services = channels
     .map((channel) => getChannelFileName(channel))
-    .map((fileName) => `\n  ${toStringLiteral(fileName)}: require(${toStringLiteral(`./services/${fileName}`)}),`)
+    .map((fileName) => `\n  ${toJSStringLiteral(fileName)}: require(${toJSStringLiteral(`./services/${fileName}`)}),`)
     .join('');
 
   return (

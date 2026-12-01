@@ -125,6 +125,48 @@ const toSingleLine = (inputStr) => {
   return inputStr.replaceAll('\n', ' ');
 };
 
+/**
+ * Write a text as a single-quoted JavaScript string literal.
+ * A JSON message is full of double quotes, which need no escaping between single quotes.
+ *
+ * @example
+ * toJSStringLiteral('it\'s {"a":1}') // the code 'it\'s {"a":1}', with its quotes
+ *
+ * @param {string} text - The text to write.
+ * @returns {string} The string literal, with its quotes.
+ */
+const toJSStringLiteral = (text) => {
+  // JSON.stringify escapes every backslash, line break and double quote. Its double quotes go back to plain ones and the single quotes are escaped instead.
+  const escaped = JSON.stringify(text).slice(1, -1).replaceAll('\\"', '"').replaceAll('\'', '\\\'');
+  return `'${escaped}'`;
+};
+
+/**
+ * Write the access to a property of an object in JavaScript code.
+ * A name that is a valid identifier comes after a dot. Any other name, such as an operation id with a dash, comes in brackets.
+ *
+ * @example
+ * toJSPropertyAccess('placeOrder') // '.placeOrder'
+ * toJSPropertyAccess('place-order') // "['place-order']"
+ *
+ * @param {string} name - The name of the property.
+ * @returns {string} The code that follows the object.
+ */
+const toJSPropertyAccess = (name) => {
+  return (/^[A-Za-z_$][\w$]*$/).test(name) ? `.${name}` : `[${toJSStringLiteral(name)}]`;
+};
+
+/**
+ * Write a value of the AsyncAPI document so that it can go into a block comment: every `*` + `/` pair,
+ * which would end the comment, gets a backslash between the two characters.
+ *
+ * @param {*} value - A text, or a value that is written as text, such as a default value.
+ * @returns {string} The text, without the end of a block comment in it.
+ */
+const escapeCommentEnd = (value) => {
+  return String(value).replaceAll('*/', '*\\/');
+};
+
 module.exports = {
   getClientName,
   getTitle,
@@ -134,5 +176,8 @@ module.exports = {
   lowerFirst,
   upperFirst,
   toKebabCase,
-  toSingleLine
+  toSingleLine,
+  toJSStringLiteral,
+  toJSPropertyAccess,
+  escapeCommentEnd
 };

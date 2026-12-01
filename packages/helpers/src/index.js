@@ -1,7 +1,7 @@
 const { getMessageExamples, getOperationMessages, getOperationIds } = require('./operations');
 const { getServerUrl, getServer, getServerHost, getServerProtocol, getServerPort, getRoutePath, getServerChannels }  = require('./servers');
 const { getChannelFileName } = require('./channels');
-const { getClientName, getInfo, toSnakeCase, toCamelCase, getTitle, lowerFirst, upperFirst, toKebabCase, toSingleLine } = require('./utils');
+const { getClientName, getInfo, toSnakeCase, toCamelCase, getTitle, lowerFirst, upperFirst, toKebabCase, toSingleLine, toJSStringLiteral, toJSPropertyAccess, escapeCommentEnd } = require('./utils');
 const { getJSDocParam } = require('./schemas');
 const { getMessageDiscriminatorData, getMessageDiscriminatorsFromOperations } = require('./discriminators');
 const { getQueryParams, getQueryParamsForAllChannels } = require('./bindings');
@@ -32,6 +32,9 @@ module.exports = {
   upperFirst,
   toKebabCase,
   toSingleLine,
+  toJSStringLiteral,
+  toJSPropertyAccess,
+  escapeCommentEnd,
   getJSDocParam,
   cleanTestResultPaths,
   verifyDirectoryStructure,

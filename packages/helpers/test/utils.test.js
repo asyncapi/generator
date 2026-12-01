@@ -1,6 +1,6 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst, toKebabCase, toSingleLine } = require('@asyncapi/generator-helpers');
+const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst, toKebabCase, toSingleLine, toJSStringLiteral, toJSPropertyAccess, escapeCommentEnd } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
@@ -289,5 +289,47 @@ describe('toSingleLine', () => {
     expect(toSingleLine(undefined)).toBeUndefined();
     expect(toSingleLine(null)).toBeNull();
     expect(toSingleLine('')).toBe('');
+  });
+});
+
+describe('toJSStringLiteral', () => {
+  it('should put a plain text between single quotes', () => {
+    expect(toJSStringLiteral('./services/chat-room')).toBe('\'./services/chat-room\'');
+  });
+
+  it('should keep double quotes and escape single quotes', () => {
+    expect(toJSStringLiteral('it\'s {"a":1}')).toBe('\'it\\\'s {"a":1}\'');
+  });
+
+  it('should escape backslashes and line breaks', () => {
+    expect(toJSStringLiteral('a\\b\nc')).toBe('\'a\\\\b\\nc\'');
+  });
+});
+
+describe('toJSPropertyAccess', () => {
+  it('should write a valid identifier after a dot', () => {
+    expect(toJSPropertyAccess('placeOrder')).toBe('.placeOrder');
+    expect(toJSPropertyAccess('_private$1')).toBe('._private$1');
+  });
+
+  it('should write a name that is not a valid identifier in brackets', () => {
+    expect(toJSPropertyAccess('place-order')).toBe('[\'place-order\']');
+    expect(toJSPropertyAccess('1st')).toBe('[\'1st\']');
+    expect(toJSPropertyAccess('it\'s')).toBe('[\'it\\\'s\']');
+  });
+});
+
+describe('escapeCommentEnd', () => {
+  it('should put a backslash inside every end of a block comment', () => {
+    expect(escapeCommentEnd('**/*.json and src/*/index.js')).toBe('**\\/*.json and src/*\\/index.js');
+  });
+
+  it('should leave a text without the end of a block comment unchanged', () => {
+    expect(escapeCommentEnd('a / b * c /* d')).toBe('a / b * c /* d');
+  });
+
+  it('should write a value that is not a string as text', () => {
+    expect(escapeCommentEnd(1)).toBe('1');
+    expect(escapeCommentEnd(false)).toBe('false');
   });
 });

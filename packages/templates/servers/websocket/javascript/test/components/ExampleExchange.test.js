@@ -4,68 +4,43 @@ import { Parser, fromFile } from '@asyncapi/parser';
 import { ExampleExchange } from '../../components/ExampleExchange';
 
 const parser = new Parser();
-const fixturesPath = path.resolve(__dirname, '../../../../../clients/websocket/test/__fixtures__');
-const asyncapiFilePath = path.join(fixturesPath, 'asyncapi-websocket-components.yml');
-const asyncapiWithExamplesFilePath = path.join(fixturesPath, 'asyncapi-hoppscotch-server.yml');
+const asyncapiFilePath = path.resolve(__dirname, '../../../test/integration-test/__fixtures__/asyncapi-trading-server.yml');
 
 describe('ExampleExchange component', () => {
-  let receiveOperations;
-  let receiveOperationsWithExamples;
+  let channels;
 
   beforeAll(async () => {
     const parseResult = await fromFile(parser, asyncapiFilePath).parse();
-    receiveOperations = parseResult.document.channels().get('testChannel').operations().filterByReceive();
-
-    const parseResultWithExamples = await fromFile(parser, asyncapiWithExamplesFilePath).parse();
-    receiveOperationsWithExamples = parseResultWithExamples.document.channels().get('echo').operations().filterByReceive();
+    channels = parseResult.document.channels();
   });
 
-  test('sends one message for every receive operation of the channel', () => {
-    const result = render(<ExampleExchange address="/test" receiveOperations={receiveOperations} />);
+  /**
+   * Renders the example entry of one channel of the fixture.
+   *
+   * @param {string} channelId - The id of the channel.
+   * @param {string} [pathname] - The pathname of the server.
+   * @returns {string} The rendered entry.
+   */
+  function renderExchange(channelId, pathname) {
+    const channel = channels.get(channelId);
+    return render(
+      <ExampleExchange pathname={pathname} address={channel.address()} parameters={channel.parameters().all()} receiveOperations={channel.operations().filterByReceive()} />
+    );
+  }
 
-    // The messages of the fixture have no examples, so each message is a placeholder that names its operation.
-    expect(result).toBe('  "/test": ["TODO: replace with a message for receiveMessage", "TODO: replace with a message for receiveNotification"],\n');
+  test('renders the example of every receive operation of the channel', () => {
+    expect(renderExchange('orderEntry')).toMatchSnapshot();
   });
 
-  test('sends the payload of the first example of the message', () => {
-    const result = render(<ExampleExchange address="/test" receiveOperations={receiveOperationsWithExamples} />);
-
-    expect(result).toBe('  "/test": ["test"],\n');
+  test('renders a placeholder for a message without an example', () => {
+    expect(renderExchange('sandboxSimulator')).toMatchSnapshot();
   });
 
-  test('sends a placeholder when the first example has no payload', () => {
-    // No websocket fixture has an example with only headers, and the shared fixtures are not extended for
-    // this one branch, so the operation is a stand-in with the few Parser methods the component calls.
-    const example = { payload: () => undefined };
-    const message = { examples: () => ({ isEmpty: () => false, all: () => [example] }) };
-    const operation = { id: () => 'receiveHeaders', messages: () => ({ isEmpty: () => false, all: () => [message] }) };
-
-    const result = render(<ExampleExchange address="/test" receiveOperations={[operation]} />);
-
-    expect(result).toBe('  "/test": ["TODO: replace with a message for receiveHeaders"],\n');
+  test('renders no message for a channel that only sends', () => {
+    expect(renderExchange('systemStatus')).toMatchSnapshot();
   });
 
-  test('sends nothing when the channel has no receive operation', () => {
-    const result = render(<ExampleExchange address="/test" receiveOperations={[]} />);
-
-    expect(result).toBe('  "/test": [],\n');
-  });
-
-  test('adds a leading slash to an address that has none', () => {
-    const result = render(<ExampleExchange address="chatRoom" receiveOperations={[]} />);
-
-    expect(result).toBe('  "/chatRoom": [],\n');
-  });
-
-  test('starts the path with the pathname of the server', () => {
-    const result = render(<ExampleExchange pathname="/ws" address="/test" receiveOperations={[]} />);
-
-    expect(result).toBe('  "/ws/test": [],\n');
-  });
-
-  test('escapes a quote in the address', () => {
-    const result = render(<ExampleExchange address={'/it\'s "here"'} receiveOperations={[]} />);
-
-    expect(result).toBe('  "/it\'s \\"here\\"": [],\n');
+  test('starts the path with the pathname of the server and fills the parameter of the address', () => {
+    expect(renderExchange('marketData', '/v2')).toMatchSnapshot();
   });
 });

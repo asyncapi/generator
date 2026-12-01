@@ -5,7 +5,7 @@
  * @example
  * // `field` is the schema `{ type: 'integer', description: 'Size of the page' }`
  * getJSDocParam(field, 'pageSize', 'options.message.headers')
- * // ' * @param {integer} options.message.headers.pageSize - Size of the page'
+ * // ' * @param {number} options.message.headers.pageSize - Size of the page'
  *
  * @param {object} field - The AsyncAPI schema object of the property.
  * @param {string} fieldName - The name of the property.
@@ -14,7 +14,9 @@
  * @returns {string} The JSDoc line, or several lines separated by line feeds for a property of type `object`.
  */
 const getJSDocParam = (field, fieldName, scopePropName) => {
-  const type = field.type() || 'string';
+  // JSDoc has no `integer` type: a JSON Schema integer is a JavaScript number.
+  const schemaType = field.type() || 'string';
+  const type = schemaType === 'integer' ? 'number' : schemaType;
   const paramName = scopePropName ? `${scopePropName}.${fieldName}` : fieldName;
 
   let defaultValue = field.default();
@@ -36,7 +38,7 @@ const getJSDocParam = (field, fieldName, scopePropName) => {
     return `${line}\n${propertyLines.join('\n')}`;
   }
 
-  const description = field.description() ? ` - ${field.description().replace(/\r?\n|\r/g, '')}` : '';
+  const description = field.description() ? ` - ${field.description().replace(/\s*(\r?\n|\r)\s*/g, ' ').trim()}` : '';
   return `${line}${description}`;
 };
 

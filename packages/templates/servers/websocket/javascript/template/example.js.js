@@ -20,7 +20,7 @@ export default function ({ asyncapi, params }) {
   const channels = getServerChannels(server);
 
   const exchanges = channels.map((channel) => (
-    <ExampleExchange pathname={pathname} address={channel.address()}receiveOperations={channel.operations().filterByReceive()} />
+    <ExampleExchange pathname={pathname} address={channel.address()} parameters={channel.parameters().all()} receiveOperations={channel.operations().filterByReceive()} />
   ));
 
   return (
@@ -30,7 +30,8 @@ export default function ({ asyncapi, params }) {
 const WebSocket = require('ws');
 const config = require('./src/lib/config');
 
-// The channels of the server, each with the messages the example sends as soon as it connects.
+// The channels of the server, each with the messages the example sends as soon as it connects:
+// one message for every operation the server receives on the channel.
 const channels = {`}
       </Text>
       {exchanges}

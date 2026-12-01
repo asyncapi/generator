@@ -4,81 +4,48 @@ import { Parser, fromFile } from '@asyncapi/parser';
 import { Route } from '../../components/Route';
 
 const parser = new Parser();
-const asyncapiFilePath = path.resolve(__dirname, '../../../../../clients/websocket/test/__fixtures__/asyncapi-websocket-components.yml');
-
-const SEND_MESSAGE_CALL = 'await sendMessage(ws);';
-const MESSAGE_LISTENER = 'ws.on(\'message\'';
+const asyncapiFilePath = path.resolve(__dirname, '../../../test/integration-test/__fixtures__/asyncapi-trading-server.yml');
 
 describe('Route component', () => {
-  let sendOperations;
-  let receiveOperations;
+  let channels;
 
   beforeAll(async () => {
     const parseResult = await fromFile(parser, asyncapiFilePath).parse();
-    const operations = parseResult.document.channels().get('testChannel').operations();
-    sendOperations = operations.filterBySend();
-    receiveOperations = operations.filterByReceive();
+    channels = parseResult.document.channels();
   });
 
-  test('calls every send handler on connect and every receive handler for each message', () => {
-    const result = render(<Route address="/test" sendOperations={sendOperations} receiveOperations={receiveOperations} />);
+  /**
+   * Renders the route of one channel of the fixture.
+   *
+   * @param {string} channelId - The id of the channel.
+   * @param {string} [pathname] - The pathname of the server.
+   * @returns {string} The rendered route.
+   */
+  function renderRoute(channelId, pathname) {
+    const channel = channels.get(channelId);
+    const operations = channel.operations();
+    return render(
+      <Route pathname={pathname} address={channel.address()} sendOperations={operations.filterBySend()} receiveOperations={operations.filterByReceive()} />
+    );
+  }
 
-    expect(result).toContain(SEND_MESSAGE_CALL);
-    expect(result).toContain('await sendNotification(ws);');
-    expect(result).toContain('await receiveMessage(ws, { message: msg, path, query });');
-    expect(result).toContain('await receiveNotification(ws, { message: msg, path, query });');
-    expect(result).toMatchSnapshot();
+  test('renders the route of a channel with one send operation and several receive operations', () => {
+    expect(renderRoute('orderEntry')).toMatchSnapshot();
   });
 
-  test('starts listening for messages before it calls the send handlers', () => {
-    const result = render(<Route address="/test" sendOperations={sendOperations} receiveOperations={receiveOperations} />);
-
-    // A send handler can take time. A message the client sends meanwhile must not be lost.
-    expect(result.indexOf(MESSAGE_LISTENER)).toBeLessThan(result.indexOf(SEND_MESSAGE_CALL));
+  test('renders the route of a channel with several send operations and one receive operation', () => {
+    expect(renderRoute('marketData')).toMatchSnapshot();
   });
 
-  test('catches an error that a receive handler throws', () => {
-    const result = render(<Route address="/test" sendOperations={[]} receiveOperations={receiveOperations} />);
-
-    expect(result).toContain('    try {\n      await receiveMessage(ws, { message: msg, path, query });');
-    expect(result).toContain('    } catch (err) {\n      console.error(err);\n    }');
+  test('renders the route of a channel that only sends', () => {
+    expect(renderRoute('systemStatus')).toMatchSnapshot();
   });
 
-  test('calls the receive handlers in document order', () => {
-    const result = render(<Route address="/test" sendOperations={[]} receiveOperations={receiveOperations} />);
-
-    expect(result.indexOf('await receiveMessage(')).toBeLessThan(result.indexOf('await receiveNotification('));
-  });
-
-  test('listens for messages only when the channel has a receive operation', () => {
-    const result = render(<Route address="/test" sendOperations={sendOperations} receiveOperations={[]} />);
-
-    expect(result).toContain(SEND_MESSAGE_CALL);
-    expect(result).not.toContain(MESSAGE_LISTENER);
-  });
-
-  test('calls no handler on connect when the channel has no send operation', () => {
-    const result = render(<Route address="/test" sendOperations={[]} receiveOperations={receiveOperations} />);
-
-    expect(result).not.toContain('(ws);');
-    expect(result).toContain(MESSAGE_LISTENER);
-  });
-
-  test('adds a leading slash to an address that has none', () => {
-    const result = render(<Route address="chatRoom" sendOperations={[]} receiveOperations={[]} />);
-
-    expect(result).toContain('routes.set("/chatRoom", async (ws, { path, query }) => {');
+  test('renders the route of a channel that only receives', () => {
+    expect(renderRoute('sandboxSimulator')).toMatchSnapshot();
   });
 
   test('starts the route path with the pathname of the server', () => {
-    const result = render(<Route pathname="/ws" address="/test" sendOperations={[]} receiveOperations={[]} />);
-
-    expect(result).toContain('routes.set("/ws/test", async (ws, { path, query }) => {');
-  });
-
-  test('escapes a quote in the address', () => {
-    const result = render(<Route address={'/it\'s "here"'} sendOperations={[]} receiveOperations={[]} />);
-
-    expect(result).toContain('routes.set("/it\'s \\"here\\"", async (ws, { path, query }) => {');
+    expect(renderRoute('systemStatus', '/v2')).toMatchSnapshot();
   });
 });

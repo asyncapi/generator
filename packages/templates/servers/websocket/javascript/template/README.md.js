@@ -44,7 +44,13 @@ To connect to another channel, pass its path, with or without the leading slash:
 
 ## Add your logic
 
-The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message: replace it with your own code.
+The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message that starts with its name: replace it with your own code.
+
+A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
+
+A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
+
+A message doesn't say which operation it belongs to, so the server calls every receive handler of a channel for each message a client sends on it. On a channel with several receive operations you get one answer per handler, and each handler has to ignore the messages of the other operations.
 `}
     </File>
   );

@@ -3,6 +3,7 @@ import { getRoutePath } from '@asyncapi/generator-helpers';
 
 /**
  * Renders the route of one channel: its route path and the handler called for each client that connects to it.
+ * The route path keeps the parameters of the address, as in `/rooms/{roomId}`: the server matches them and passes their values in `params`.
  * The route calls the handler of every send operation when a client connects,
  * and the handler of every receive operation for each message the client sends.
  *
@@ -21,26 +22,32 @@ export function Route({ pathname, address, sendOperations, receiveOperations }) 
     .join('');
   // A blank line separates the message listener from the send handlers that follow it.
   const listenerGap = sendOperations.length > 0 && receiveOperations.length > 0 ? '\n' : '';
-  const messageCalls = receiveOperations
-    .map((operation) => `\n      await ${operation.id()}(ws, { message: msg, path, query });`)
-    .join('');
+  const messageHandlers = receiveOperations.map((operation) => operation.id()).join(', ');
+  // WebSocket doesn't tell which operation a message belongs to, so the route calls every receive handler.
+  const sharedMessageNote = receiveOperations.length > 1
+    ? '\n    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.'
+    : '';
   const messageListener = receiveOperations.length > 0
     ? `
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A text frame goes to the handler as a string.
-    const msg = isBinary ? data : data.toString();
-    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    try {${messageCalls}
-    } catch (err) {
-      console.error(err);
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));${sharedMessageNote}
+    for (const handler of [${messageHandlers}]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
     }
   });`
     : '';
 
   return (
     <Text newLines={2}>
-      {`routes.set(${routePath}, async (ws, { path, query }) => {
+      {`routes.set(${routePath}, async (ws, { path, query, params }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);${messageListener}${listenerGap}${connectCalls}
 });`}
     </Text>

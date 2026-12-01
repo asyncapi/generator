@@ -14,18 +14,36 @@ const { WebSocketServer } = require('ws');
 const config = require('../lib/config');
 const routes = require('./routes');
 
-// The routes hold the paths as the AsyncAPI document writes them, and a request path arrives percent-encoded:
-// a space is %20 and { is %7B. So a path that matches no route as it arrived is decoded before it is looked up.
-// A path with a broken encoding stays as it arrived, and matches no route.
-const decodePath = (pathname) => {
-  if (routes.has(pathname)) {
-    return pathname;
-  }
+// Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
+// a {name} part matches any part of the request path, and its value goes to the handler in params.
+// A request path arrives percent-encoded (a space is %20), so it is decoded first. A path with a broken encoding matches no route.
+const findRoute = (pathname) => {
+  let path;
   try {
-    return decodeURIComponent(pathname);
+    path = decodeURIComponent(pathname);
   } catch {
-    return pathname;
+    return null;
   }
+  // A route without parameters comes first: /rooms/lobby wins over /rooms/{roomId}.
+  if (routes.has(path)) {
+    return { handler: routes.get(path), path, params: {} };
+  }
+  const parts = path.split('/');
+  for (const [routePath, handler] of routes) {
+    const routeParts = routePath.split('/');
+    const params = {};
+    const matches = routeParts.length === parts.length && routeParts.every((routePart, index) => {
+      const isParameter = routePart.startsWith('{') && routePart.endsWith('}');
+      if (isParameter) {
+        params[routePart.slice(1, -1)] = parts[index];
+      }
+      return isParameter ? parts[index] !== '' : routePart === parts[index];
+    });
+    if (matches) {
+      return { handler, path, params };
+    }
+  }
+  return null;
 };
 
 const start = () => {
@@ -38,10 +56,9 @@ const start = () => {
   server.on('upgrade', (req, socket, head) => {
     // URL.parse returns null for a request target that is not a valid URL. Such a request matches no route.
     const url = URL.parse(req.url, 'http://localhost');
-    const path = url && decodePath(url.pathname);
-    const handler = path && routes.get(path);
+    const route = url && findRoute(url.pathname);
 
-    if (!handler) {
+    if (!route) {
       socket.write('HTTP/1.1 404 Not Found\\r\\n\\r\\n');
       socket.destroy();
       return;
@@ -51,7 +68,7 @@ const start = () => {
       // Without this listener, one invalid frame from a client would stop the whole server.
       ws.on('error', (err) => console.error(err));
       try {
-        await handler(ws, { path, query: Object.fromEntries(url.searchParams) });
+        await route.handler(ws, { path: route.path, query: Object.fromEntries(url.searchParams), params: route.params });
       } catch (err) {
         console.error(err);
       }

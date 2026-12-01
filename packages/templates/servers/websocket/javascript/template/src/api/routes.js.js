@@ -34,7 +34,19 @@ export default function ({ asyncapi, params }) {
     <File name="routes.js">
       <Text>{'const util = require(\'util\');'}</Text>
       <ServiceRequires channels={channels} />
-      <Text newLines={2}>{'\nconst routes = new Map();'}</Text>
+      <Text newLines={2}>
+        {`
+// A text message goes to the handlers as its JSON value, or as the text itself when it is not JSON.
+const parseText = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+const routes = new Map();`}
+      </Text>
       {routes}
       <Text>{'module.exports = routes;'}</Text>
     </File>

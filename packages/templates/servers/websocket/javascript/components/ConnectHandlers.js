@@ -1,4 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
+import { toSingleLine } from '@asyncapi/generator-helpers';
 
 /**
  * Renders one connect handler for every send operation of a channel.
@@ -14,11 +15,11 @@ export function ConnectHandlers({ operations }) {
     <Text>
       {`
 /**
- * ${operation.summary() || ''}
+ * ${toSingleLine(operation.summary() || operation.description() || '').trim()}
  * @param {object} ws WebSocket connection.
  */
 service.${operation.id()} = async (ws) => {
-  ws.send('Message from the server: Implement here your business logic that sends messages to a client after it connects.');
+  ws.send('Message from ${operation.id()}: Implement here your business logic that sends messages to a client after it connects.');
 };`}
     </Text>
   ));

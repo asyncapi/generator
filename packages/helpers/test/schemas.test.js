@@ -32,9 +32,9 @@ describe('getJSDocParam integration test with AsyncAPI', () => {
     expect(line).toBe(' * @param {string} [options.message.payload.room=\'general\']');
   });
 
-  it('should print the default value of a property that is not a string as it is, and remove line breaks from the description', () => {
+  it('should print the default value of a property that is not a string as it is, and put the description on one line', () => {
     const line = getJSDocParam(payload.priority, 'priority', PAYLOAD_SCOPE);
-    expect(line).toBe(' * @param {integer} [options.message.payload.priority=1] - How urgent the message is.A higher number is more urgent.');
+    expect(line).toBe(' * @param {number} [options.message.payload.priority=1] - How urgent the message is. A higher number is more urgent.');
   });
 
   it('should keep a default value that is false', () => {
@@ -51,7 +51,7 @@ describe('getJSDocParam integration test with AsyncAPI', () => {
     const lines = getJSDocParam(payload.sender, 'sender', PAYLOAD_SCOPE);
     expect(lines).toBe([
       ' * @param {object} options.message.payload.sender',
-      ' * @param {integer} options.message.payload.sender.id',
+      ' * @param {number} options.message.payload.sender.id',
       ' * @param {string} options.message.payload.sender.name - The display name of the user.'
     ].join('\n'));
   });

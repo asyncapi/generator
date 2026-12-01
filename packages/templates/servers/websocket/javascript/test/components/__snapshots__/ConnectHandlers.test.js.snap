@@ -1,21 +1,23 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`ConnectHandlers component renders nothing when the channel has no send operation 1`] = `""`;
+
 exports[`ConnectHandlers component renders one connect handler for every send operation of the channel 1`] = `
 "
 /**
- * Send a message
+ * Send the current order book of the symbol when a client connects.
  * @param {object} ws WebSocket connection.
  */
-service.sendMessage = async (ws) => {
-  ws.send('Message from the server: Implement here your business logic that sends messages to a client after it connects.');
+service.sendBookSnapshot = async (ws) => {
+  ws.send('Message from sendBookSnapshot: Implement here your business logic that sends messages to a client after it connects.');
 };
 
 /**
- * Send notification
+ * Send every trade of the symbol.
  * @param {object} ws WebSocket connection.
  */
-service.sendNotification = async (ws) => {
-  ws.send('Message from the server: Implement here your business logic that sends messages to a client after it connects.');
+service.streamTrades = async (ws) => {
+  ws.send('Message from streamTrades: Implement here your business logic that sends messages to a client after it connects.');
 };
 "
 `;

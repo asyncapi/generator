@@ -1,0 +1,11 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`ServiceRequires component renders nothing without channels 1`] = `""`;
+
+exports[`ServiceRequires component requires the handlers of every operation from the service file of each channel 1`] = `
+"const { sendSystemStatus } = require('./services/system-status');
+const { sendBookSnapshot, streamTrades, manageSubscription } = require('./services/market-data');
+const { sendExecutionReport, placeOrder, cancelOrder, receivePing } = require('./services/order-entry');
+const { simulateFill } = require('./services/sandbox-simulator');
+"
+`;

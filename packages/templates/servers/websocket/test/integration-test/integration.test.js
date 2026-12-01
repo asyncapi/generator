@@ -1,8 +1,10 @@
 const path = require('path');
 const { cleanTestResultPaths } = require('@asyncapi/generator-helpers');
 const { generateAndVerify } = require('./common-test.js');
-// The websocket fixtures are kept beside the websocket clients. This one describes the echo server from the server's perspective.
-const asyncapi_v3_path_hoppscotch_server = path.resolve(__dirname, '../../../../clients/websocket/test/__fixtures__/asyncapi-hoppscotch-server.yml');
+// A trading API written from the server's perspective, shaped like the public APIs of crypto exchanges.
+// Its production server has a pathname, and its channels differ: one only sends, one has a parameter in its address
+// and a query binding, one has several receive operations and a reply, and one exists only on the sandbox server.
+const asyncapi_v3_path_trading_server = path.resolve(__dirname, './__fixtures__/asyncapi-trading-server.yml');
 
 /**
  * Configuration for different target languages.
@@ -51,12 +53,14 @@ describe('WebSocket Servers Integration Tests', () => {
     describe('JavaScript Server', () => {
       const config = languageConfig.javascript;
 
-      it('generate server for hoppscotch echo', async () => {
+      // Only one server of the document is generated. The output is an npm package inside the workspaces of this
+      // repository, and a second output of the same document has the same package name, which npm refuses.
+      it('generate server for the trading API', async () => {
         await generateAndVerify(
           config.template,
-          path.join(config.testResultPath, 'server_hoppscotch'),
-          asyncapi_v3_path_hoppscotch_server,
-          { server: 'echoServer' }
+          path.join(config.testResultPath, 'server_trading'),
+          asyncapi_v3_path_trading_server,
+          { server: 'production' }
         );
       });
     });

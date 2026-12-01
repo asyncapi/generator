@@ -1,12 +1,12 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: .dockerignore 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: .dockerignore 1`] = `
 "node_modules
 npm-debug.log
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: .editorconfig 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: .editorconfig 1`] = `
 "root = true
 
 [*]
@@ -22,14 +22,14 @@ trim_trailing_whitespace = false
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: .gitignore 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: .gitignore 1`] = `
 "node_modules
 .DS_Store
 npm-debug.log
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: Dockerfile 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: Dockerfile 1`] = `
 "FROM node:24-alpine
 
 # Create app directory
@@ -47,10 +47,12 @@ CMD [ \\"npm\\", \\"start\\" ]
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: README.md 1`] = `
-"# Hoppscotch Echo WebSocket Server
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: README.md 1`] = `
+"# Harbor Trading WebSocket API
 
-This document is purely for mocking the official Hoppscotch Websocket Echo server.
+Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.
+
+Every channel is a separate WebSocket connection: the path a client connects to selects the channel.
 
 ## Run the server
 
@@ -75,74 +77,579 @@ To connect to another channel, pass its path, with or without the leading slash:
 
 ## Add your logic
 
-The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message: replace it with your own code.
+The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message that starts with its name: replace it with your own code.
+
+A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
+
+A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
+
+A message doesn't say which operation it belongs to, so the server calls every receive handler of a channel for each message a client sends on it. On a channel with several receive operations you get one answer per handler, and each handler has to ignore the messages of the other operations.
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: asyncapi.yaml 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: asyncapi.yaml 1`] = `
 "asyncapi: 3.0.0
 info:
-  title: Hoppscotch Echo WebSocket Server
-  version: 1.0.0
+  title: Harbor Trading WebSocket API
+  version: 2.3.0
   description: >
-    This document is purely for mocking the official Hoppscotch Websocket Echo
-    server.
-defaultContentType: text/plain
+    Real-time market data and order entry for the Harbor exchange, described
+    from the perspective of the server.
+
+
+    Every channel is a separate WebSocket connection: the path a client connects
+    to selects the channel.
+defaultContentType: application/json
 servers:
-  echoServer:
-    host: echo-websocket.hoppscotch.io
+  production:
+    host: ws.harbor.example.com
+    pathname: /v2
     protocol: wss
+    description: Production environment.
+    security:
+      - type: httpApiKey
+        name: X-API-Key
+        in: header
+        description: API key of the account, sent in the handshake request.
+  sandbox:
+    host: sandbox.harbor.example.com:8443
+    protocol: wss
+    description: Sandbox environment with test funds.
 channels:
-  echo:
-    description: >
-      The single channel where messages are sent to and echoed back. Echo server
-      also regularly drops a timestamp to that channel.
-    address: /
+  systemStatus:
+    address: /status
+    description: Status of the exchange. The server only sends on this channel.
     messages:
-      echo:
-        summary: A message exchanged with the echo server.
-        payload: {}
-        examples:
-          - name: string
-            payload: test
-          - name: boolean
-            payload: true
-          - name: number
-            payload: 123
-          - name: object
-            payload:
-              test: test text
-      timestamp:
-        summary: A message sent from server with current timestamp.
+      systemStatus:
         payload:
-          type: string
-          description: A timestamp with GMT timezone.
-          example: 11:13:24 GMT+0000 (Coordinated Universal Time)
+          type: object
+          properties:
+            status:
+              type: string
+              enum:
+                - online
+                - maintenance
+                - cancel_only
+            version:
+              type: string
+  marketData:
+    address: /marketdata/{symbol}
+    description: Order book and trades of one symbol.
+    parameters:
+      symbol:
+        description: >-
+          Symbols are written as CCY1CCY2, where prices are in CCY2 and
+          quantities are in CCY1.
+        enum:
+          - btcusd
+          - ethusd
+          - ethbtc
+    messages:
+      bookSnapshot:
+        payload:
+          type: object
+          properties:
+            bids:
+              type: array
+              items:
+                type: object
+                properties:
+                  price:
+                    type: string
+                  quantity:
+                    type: string
+            asks:
+              type: array
+              items:
+                type: object
+                properties:
+                  price:
+                    type: string
+                  quantity:
+                    type: string
+      trade:
+        payload:
+          type: object
+          properties:
+            tradeId:
+              type: integer
+            price:
+              type: string
+            quantity:
+              type: string
+      subscription:
+        payload:
+          type: object
+          required:
+            - event
+            - feed
+          properties:
+            event:
+              type: string
+              enum:
+                - subscribe
+                - unsubscribe
+            reqid:
+              type: integer
+              description: Identifier chosen by the client, repeated in the answer.
+            feed:
+              type: string
+              enum:
+                - book
+                - trades
+              default: book
+              description: The feed of the symbol to start or stop.
         examples:
-          - name: someRandomDate
-            payload: 11:13:24 GMT+0000 (Coordinated Universal Time)
+          - name: subscribeToTrades
+            payload:
+              event: subscribe
+              reqid: 1
+              feed: trades
     bindings:
       ws:
-        method: POST
+        bindingVersion: 0.1.0
+        query:
+          type: object
+          properties:
+            depth:
+              type: integer
+              default: 10
+              description: Number of price levels on each side of the book.
+  orderEntry:
+    address: /orders
+    description: Places and cancels orders, and reports what happened to them.
+    messages:
+      newOrder:
+        payload:
+          type: object
+          required:
+            - symbol
+            - side
+            - quantity
+          properties:
+            clientOrderId:
+              type: string
+              description: |
+                Identifier chosen by the client.
+                It must be unique among the open orders of the account.
+            symbol:
+              type: string
+            side:
+              type: string
+              enum:
+                - buy
+                - sell
+            type:
+              type: string
+              enum:
+                - limit
+                - market
+              default: limit
+            quantity:
+              type: string
+              description: Quantity to trade, as a decimal string.
+            price:
+              type: string
+              description: Limit price. Required for a limit order.
+            postOnly:
+              type: boolean
+              default: false
+              description: Reject the order when it would trade immediately.
+            stop:
+              type: object
+              description: Turns the order into a stop order.
+              properties:
+                triggerPrice:
+                  type: string
+                  description: Price that activates the order.
+                trailingOffset:
+                  type: number
+                  default: 0.5
+                  description: >-
+                    Distance between the trigger price and the market price, in
+                    percent.
+        examples:
+          - name: limitBuy
+            payload:
+              clientOrderId: my-order-1
+              symbol: btcusd
+              side: buy
+              type: limit
+              quantity: '0.5'
+              price: '54350.40'
+      cancelOrder:
+        payload:
+          description: >-
+            An order is identified either by the identifier of the exchange or
+            by the one the client chose.
+          oneOf:
+            - type: object
+              required:
+                - orderId
+              properties:
+                orderId:
+                  type: integer
+            - type: object
+              required:
+                - clientOrderId
+              properties:
+                clientOrderId:
+                  type: string
+        examples:
+          - payload:
+              orderId: 1029384756
+      executionReport:
+        payload:
+          type: object
+          properties:
+            orderId:
+              type: integer
+            status:
+              type: string
+              enum:
+                - accepted
+                - filled
+                - cancelled
+                - rejected
+            filledQuantity:
+              type: string
+      ping:
+        payload:
+          type: object
+          properties:
+            event:
+              type: string
+              const: ping
+            reqid:
+              type: integer
+              description: Identifier chosen by the client, repeated in the answer.
+        examples:
+          - payload:
+              event: ping
+              reqid: 42
+      pong:
+        payload:
+          type: object
+          properties:
+            event:
+              type: string
+              const: pong
+            reqid:
+              type: integer
+              description: Identifier chosen by the client, repeated in the answer.
+  sandboxSimulator:
+    address: /simulator
+    description: >-
+      Forces the fill of a sandbox order. The channel exists only in the
+      sandbox.
+    servers:
+      - $ref: '#/servers/sandbox'
+    messages:
+      simulateFill:
+        payload:
+          type: object
+          properties:
+            orderId:
+              type: integer
 operations:
-  sendTimeStampMessage:
+  sendSystemStatus:
     action: send
     channel:
-      $ref: '#/channels/echo'
-    summary: Send the timestamp message to any connected client every second.
+      $ref: '#/channels/systemStatus'
+    summary: >-
+      Send the status of the exchange when a client connects and each time the
+      status changes.
     messages:
-      - $ref: '#/channels/echo/messages/timestamp'
-  handleEchoMessage:
+      - $ref: '#/channels/systemStatus/messages/systemStatus'
+  sendBookSnapshot:
+    action: send
+    channel:
+      $ref: '#/channels/marketData'
+    summary: Send the current order book of the symbol when a client connects.
+    messages:
+      - $ref: '#/channels/marketData/messages/bookSnapshot'
+  streamTrades:
+    action: send
+    channel:
+      $ref: '#/channels/marketData'
+    summary: Send every trade of the symbol.
+    messages:
+      - $ref: '#/channels/marketData/messages/trade'
+  manageSubscription:
     action: receive
     channel:
-      $ref: '#/channels/echo'
-    summary: Receive echo message from the client.
+      $ref: '#/channels/marketData'
+    description: Receive a request to start or stop the stream of one feed of the symbol.
     messages:
-      - $ref: '#/channels/echo/messages/echo'
+      - $ref: '#/channels/marketData/messages/subscription'
+  placeOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a new order from the client.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/newOrder'
+    reply:
+      channel:
+        $ref: '#/channels/orderEntry'
+      messages:
+        - $ref: '#/channels/orderEntry/messages/executionReport'
+  cancelOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a request to cancel an open order.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/cancelOrder'
+  receivePing:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a ping that keeps the connection open and answer it with a pong.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/ping'
+    reply:
+      channel:
+        $ref: '#/channels/orderEntry'
+      messages:
+        - $ref: '#/channels/orderEntry/messages/pong'
+  sendExecutionReport:
+    action: send
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: >-
+      Send a report each time an order of the account is filled, cancelled or
+      rejected.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/executionReport'
+  simulateFill:
+    action: receive
+    channel:
+      $ref: '#/channels/sandboxSimulator'
+    summary: Receive a request to fill an open sandbox order.
+    messages:
+      - $ref: '#/channels/sandboxSimulator/messages/simulateFill'
+components:
+  securitySchemes:
+    apiKey:
+      type: httpApiKey
+      name: X-API-Key
+      in: header
+      description: API key of the account, sent in the handshake request.
+  messages:
+    systemStatus:
+      payload:
+        type: object
+        properties:
+          status:
+            type: string
+            enum:
+              - online
+              - maintenance
+              - cancel_only
+          version:
+            type: string
+    bookSnapshot:
+      payload:
+        type: object
+        properties:
+          bids:
+            type: array
+            items:
+              type: object
+              properties:
+                price:
+                  type: string
+                quantity:
+                  type: string
+          asks:
+            type: array
+            items:
+              type: object
+              properties:
+                price:
+                  type: string
+                quantity:
+                  type: string
+    trade:
+      payload:
+        type: object
+        properties:
+          tradeId:
+            type: integer
+          price:
+            type: string
+          quantity:
+            type: string
+    subscription:
+      payload:
+        type: object
+        required:
+          - event
+          - feed
+        properties:
+          event:
+            type: string
+            enum:
+              - subscribe
+              - unsubscribe
+          reqid:
+            type: integer
+            description: Identifier chosen by the client, repeated in the answer.
+          feed:
+            type: string
+            enum:
+              - book
+              - trades
+            default: book
+            description: The feed of the symbol to start or stop.
+      examples:
+        - name: subscribeToTrades
+          payload:
+            event: subscribe
+            reqid: 1
+            feed: trades
+    newOrder:
+      payload:
+        type: object
+        required:
+          - symbol
+          - side
+          - quantity
+        properties:
+          clientOrderId:
+            type: string
+            description: |
+              Identifier chosen by the client.
+              It must be unique among the open orders of the account.
+          symbol:
+            type: string
+          side:
+            type: string
+            enum:
+              - buy
+              - sell
+          type:
+            type: string
+            enum:
+              - limit
+              - market
+            default: limit
+          quantity:
+            type: string
+            description: Quantity to trade, as a decimal string.
+          price:
+            type: string
+            description: Limit price. Required for a limit order.
+          postOnly:
+            type: boolean
+            default: false
+            description: Reject the order when it would trade immediately.
+          stop:
+            type: object
+            description: Turns the order into a stop order.
+            properties:
+              triggerPrice:
+                type: string
+                description: Price that activates the order.
+              trailingOffset:
+                type: number
+                default: 0.5
+                description: >-
+                  Distance between the trigger price and the market price, in
+                  percent.
+      examples:
+        - name: limitBuy
+          payload:
+            clientOrderId: my-order-1
+            symbol: btcusd
+            side: buy
+            type: limit
+            quantity: '0.5'
+            price: '54350.40'
+    cancelOrder:
+      payload:
+        description: >-
+          An order is identified either by the identifier of the exchange or by
+          the one the client chose.
+        oneOf:
+          - type: object
+            required:
+              - orderId
+            properties:
+              orderId:
+                type: integer
+          - type: object
+            required:
+              - clientOrderId
+            properties:
+              clientOrderId:
+                type: string
+      examples:
+        - payload:
+            orderId: 1029384756
+    executionReport:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer
+          status:
+            type: string
+            enum:
+              - accepted
+              - filled
+              - cancelled
+              - rejected
+          filledQuantity:
+            type: string
+    ping:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: ping
+          reqid:
+            type: integer
+            description: Identifier chosen by the client, repeated in the answer.
+      examples:
+        - payload:
+            event: ping
+            reqid: 42
+    pong:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: pong
+          reqid:
+            type: integer
+            description: Identifier chosen by the client, repeated in the answer.
+    simulateFill:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer
+  schemas:
+    reqid:
+      type: integer
+      description: Identifier chosen by the client, repeated in the answer.
+    priceLevels:
+      type: array
+      items:
+        type: object
+        properties:
+          price:
+            type: string
+          quantity:
+            type: string
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: config.js 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: config.js 1`] = `
 "const config = {
   port: process.env.PORT || 3000
 };
@@ -151,39 +658,23 @@ module.exports = config;
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: echo.js 1`] = `
-"const service = module.exports = {};
-
-/**
- * Send the timestamp message to any connected client every second.
- * @param {object} ws WebSocket connection.
- */
-service.sendTimeStampMessage = async (ws) => {
-  ws.send('Message from the server: Implement here your business logic that sends messages to a client after it connects.');
-};
-
-/**
- * Receive echo message from the client.
- * @param {object} ws WebSocket connection.
- * @param {object} options
- * @param {string} options.path The path in which the message was received.
- * @param {object} options.query The query parameters used when connecting to the server.
- * @param {*} options.message The received message.
- */
-service.handleEchoMessage = async (ws, { message, path, query }) => {
-  ws.send('Message from the server: Implement here your business logic that reacts on messages sent from a client.');
-};
-"
-`;
-
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: example.js 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: example.js 1`] = `
 "const readline = require('readline');
 const WebSocket = require('ws');
 const config = require('./src/lib/config');
 
-// The channels of the server, each with the messages the example sends as soon as it connects.
+// The channels of the server, each with the messages the example sends as soon as it connects:
+// one message for every operation the server receives on the channel.
 const channels = {
-  \\"/\\": [\\"test\\"],
+  '/v2/status': [],
+  '/v2/marketdata/btcusd': [
+    '{\\"event\\":\\"subscribe\\",\\"reqid\\":1,\\"feed\\":\\"trades\\"}', // manageSubscription
+  ],
+  '/v2/orders': [
+    '{\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
+    '{\\"orderId\\":1029384756}', // cancelOrder
+    '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
+  ],
 };
 
 /**
@@ -236,24 +727,42 @@ if (paths.includes(path)) {
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: index.js 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: index.js 1`] = `
 "const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const config = require('../lib/config');
 const routes = require('./routes');
 
-// The routes hold the paths as the AsyncAPI document writes them, and a request path arrives percent-encoded:
-// a space is %20 and { is %7B. So a path that matches no route as it arrived is decoded before it is looked up.
-// A path with a broken encoding stays as it arrived, and matches no route.
-const decodePath = (pathname) => {
-  if (routes.has(pathname)) {
-    return pathname;
-  }
+// Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
+// a {name} part matches any part of the request path, and its value goes to the handler in params.
+// A request path arrives percent-encoded (a space is %20), so it is decoded first. A path with a broken encoding matches no route.
+const findRoute = (pathname) => {
+  let path;
   try {
-    return decodeURIComponent(pathname);
+    path = decodeURIComponent(pathname);
   } catch {
-    return pathname;
+    return null;
   }
+  // A route without parameters comes first: /rooms/lobby wins over /rooms/{roomId}.
+  if (routes.has(path)) {
+    return { handler: routes.get(path), path, params: {} };
+  }
+  const parts = path.split('/');
+  for (const [routePath, handler] of routes) {
+    const routeParts = routePath.split('/');
+    const params = {};
+    const matches = routeParts.length === parts.length && routeParts.every((routePart, index) => {
+      const isParameter = routePart.startsWith('{') && routePart.endsWith('}');
+      if (isParameter) {
+        params[routePart.slice(1, -1)] = parts[index];
+      }
+      return isParameter ? parts[index] !== '' : routePart === parts[index];
+    });
+    if (matches) {
+      return { handler, path, params };
+    }
+  }
+  return null;
 };
 
 const start = () => {
@@ -266,10 +775,9 @@ const start = () => {
   server.on('upgrade', (req, socket, head) => {
     // URL.parse returns null for a request target that is not a valid URL. Such a request matches no route.
     const url = URL.parse(req.url, 'http://localhost');
-    const path = url && decodePath(url.pathname);
-    const handler = path && routes.get(path);
+    const route = url && findRoute(url.pathname);
 
-    if (!handler) {
+    if (!route) {
       socket.write('HTTP/1.1 404 Not Found\\\\r\\\\n\\\\r\\\\n');
       socket.destroy();
       return;
@@ -279,7 +787,7 @@ const start = () => {
       // Without this listener, one invalid frame from a client would stop the whole server.
       ws.on('error', (err) => console.error(err));
       try {
-        await handler(ws, { path, query: Object.fromEntries(url.searchParams) });
+        await route.handler(ws, { path: route.path, query: Object.fromEntries(url.searchParams), params: route.params });
       } catch (err) {
         console.error(err);
       }
@@ -299,11 +807,112 @@ start();
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: package.json 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: market-data.js 1`] = `
+"const service = module.exports = {};
+
+/**
+ * Send the current order book of the symbol when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendBookSnapshot = async (ws) => {
+  ws.send('Message from sendBookSnapshot: Implement here your business logic that sends messages to a client after it connects.');
+};
+
+/**
+ * Send every trade of the symbol.
+ * @param {object} ws WebSocket connection.
+ */
+service.streamTrades = async (ws) => {
+  ws.send('Message from streamTrades: Implement here your business logic that sends messages to a client after it connects.');
+};
+
+/**
+ * Receive a request to start or stop the stream of one feed of the symbol.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
+ * @param {string} [options.message.feed='book'] - The feed of the symbol to start or stop.
+ */
+service.manageSubscription = async (ws, { message, path, query, params }) => {
+  ws.send('Message from manageSubscription: Implement here your business logic that reacts on messages sent from a client.');
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: order-entry.js 1`] = `
+"const service = module.exports = {};
+
+/**
+ * Send a report each time an order of the account is filled, cancelled or rejected.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendExecutionReport = async (ws) => {
+  ws.send('Message from sendExecutionReport: Implement here your business logic that sends messages to a client after it connects.');
+};
+
+/**
+ * Receive a new order from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
+ * @param {string} options.message.symbol
+ * @param {string} options.message.side
+ * @param {string} [options.message.type='limit']
+ * @param {string} options.message.quantity - Quantity to trade, as a decimal string.
+ * @param {string} options.message.price - Limit price. Required for a limit order.
+ * @param {boolean} [options.message.postOnly=false] - Reject the order when it would trade immediately.
+ * @param {object} options.message.stop
+ * @param {string} options.message.stop.triggerPrice - Price that activates the order.
+ * @param {number} [options.message.stop.trailingOffset=0.5] - Distance between the trigger price and the market price, in percent.
+ */
+service.placeOrder = async (ws, { message, path, query, params }) => {
+  ws.send('Message from placeOrder: Implement here your business logic that reacts on messages sent from a client.');
+};
+
+/**
+ * Receive a request to cancel an open order.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ */
+service.cancelOrder = async (ws, { message, path, query, params }) => {
+  ws.send('Message from cancelOrder: Implement here your business logic that reacts on messages sent from a client.');
+};
+
+/**
+ * Receive a ping that keeps the connection open and answer it with a pong.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
+ */
+service.receivePing = async (ws, { message, path, query, params }) => {
+  ws.send('Message from receivePing: Implement here your business logic that reacts on messages sent from a client.');
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: package.json 1`] = `
 "{
-  \\"name\\": \\"hoppscotch-echo-web-socket-server\\",
-  \\"description\\": \\"This document is purely for mocking the official Hoppscotch Websocket Echo server.\\",
-  \\"version\\": \\"1.0.0\\",
+  \\"name\\": \\"harbor-trading-web-socket-api\\",
+  \\"description\\": \\"Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.  Every channel is a separate WebSocket connection: the path a client connects to selects the channel.\\",
+  \\"version\\": \\"2.3.0\\",
   \\"scripts\\": {
     \\"start\\": \\"node src/api/index.js\\",
     \\"example\\": \\"node example.js\\"
@@ -318,29 +927,83 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
 "
 `;
 
-exports[`WebSocket Servers Integration Tests JavaScript Server generate server for hoppscotch echo: routes.js 1`] = `
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: routes.js 1`] = `
 "const util = require('util');
-const { sendTimeStampMessage, handleEchoMessage } = require('./services/echo');
+const { sendSystemStatus } = require('./services/system-status');
+const { sendBookSnapshot, streamTrades, manageSubscription } = require('./services/market-data');
+const { sendExecutionReport, placeOrder, cancelOrder, receivePing } = require('./services/order-entry');
+
+// A text message goes to the handlers as its JSON value, or as the text itself when it is not JSON.
+const parseText = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
 const routes = new Map();
 
-routes.set(\\"/\\", async (ws, { path, query }) => {
+routes.set(\\"/v2/status\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  await sendSystemStatus(ws);
+});
+
+routes.set(\\"/v2/marketdata/{symbol}\\", async (ws, { path, query, params }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A text frame goes to the handler as a string.
-    const msg = isBinary ? data : data.toString();
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    try {
-      await handleEchoMessage(ws, { message: msg, path, query });
-    } catch (err) {
-      console.error(err);
+    for (const handler of [manageSubscription]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
     }
   });
 
-  await sendTimeStampMessage(ws);
+  await sendBookSnapshot(ws);
+  await streamTrades(ws);
+});
+
+routes.set(\\"/v2/orders\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.
+    for (const handler of [placeOrder, cancelOrder, receivePing]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+
+  await sendExecutionReport(ws);
 });
 
 module.exports = routes;
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: system-status.js 1`] = `
+"const service = module.exports = {};
+
+/**
+ * Send the status of the exchange when a client connects and each time the status changes.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendSystemStatus = async (ws) => {
+  ws.send('Message from sendSystemStatus: Implement here your business logic that sends messages to a client after it connects.');
+};
 "
 `;

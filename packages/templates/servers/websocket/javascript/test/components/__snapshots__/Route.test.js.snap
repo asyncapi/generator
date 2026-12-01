@@ -1,23 +1,90 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`Route component calls every send handler on connect and every receive handler for each message 1`] = `
-"routes.set(\\"/test\\", async (ws, { path, query }) => {
+exports[`Route component renders the route of a channel that only receives 1`] = `
+"routes.set(\\"/simulator\\", async (ws, { path, query, params }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A text frame goes to the handler as a string.
-    const msg = isBinary ? data : data.toString();
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    try {
-      await receiveMessage(ws, { message: msg, path, query });
-      await receiveNotification(ws, { message: msg, path, query });
-    } catch (err) {
-      console.error(err);
+    for (const handler of [simulateFill]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel that only sends 1`] = `
+"routes.set(\\"/status\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  await sendSystemStatus(ws);
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel with one send operation and several receive operations 1`] = `
+"routes.set(\\"/orders\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.
+    for (const handler of [placeOrder, cancelOrder, receivePing]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
     }
   });
 
-  await sendMessage(ws);
-  await sendNotification(ws);
+  await sendExecutionReport(ws);
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel with several send operations and one receive operation 1`] = `
+"routes.set(\\"/marketdata/{symbol}\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    for (const handler of [manageSubscription]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+
+  await sendBookSnapshot(ws);
+  await streamTrades(ws);
+});
+
+"
+`;
+
+exports[`Route component starts the route path with the pathname of the server 1`] = `
+"routes.set(\\"/v2/status\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  await sendSystemStatus(ws);
 });
 
 "

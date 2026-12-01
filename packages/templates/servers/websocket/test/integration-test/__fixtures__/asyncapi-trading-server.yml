@@ -1,0 +1,394 @@
+asyncapi: 3.0.0
+defaultContentType: application/json
+info:
+  title: Harbor Trading WebSocket API
+  version: 2.3.0
+  description: |
+    Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.
+
+    Every channel is a separate WebSocket connection: the path a client connects to selects the channel.
+
+servers:
+  production:
+    host: ws.harbor.example.com
+    pathname: /v2
+    protocol: wss
+    description: Production environment.
+    security:
+      - $ref: '#/components/securitySchemes/apiKey'
+  sandbox:
+    host: 'sandbox.harbor.example.com:8443'
+    protocol: wss
+    description: Sandbox environment with test funds.
+
+channels:
+  systemStatus:
+    address: /status
+    description: Status of the exchange. The server only sends on this channel.
+    messages:
+      systemStatus:
+        $ref: '#/components/messages/systemStatus'
+
+  marketData:
+    address: '/marketdata/{symbol}'
+    description: Order book and trades of one symbol.
+    parameters:
+      symbol:
+        description: Symbols are written as CCY1CCY2, where prices are in CCY2 and quantities are in CCY1.
+        enum: [btcusd, ethusd, ethbtc]
+    messages:
+      bookSnapshot:
+        $ref: '#/components/messages/bookSnapshot'
+      trade:
+        $ref: '#/components/messages/trade'
+      subscription:
+        $ref: '#/components/messages/subscription'
+    bindings:
+      ws:
+        bindingVersion: 0.1.0
+        query:
+          type: object
+          properties:
+            depth:
+              type: integer
+              default: 10
+              description: Number of price levels on each side of the book.
+
+  orderEntry:
+    address: /orders
+    description: Places and cancels orders, and reports what happened to them.
+    messages:
+      newOrder:
+        $ref: '#/components/messages/newOrder'
+      cancelOrder:
+        $ref: '#/components/messages/cancelOrder'
+      executionReport:
+        $ref: '#/components/messages/executionReport'
+      ping:
+        $ref: '#/components/messages/ping'
+      pong:
+        $ref: '#/components/messages/pong'
+
+  sandboxSimulator:
+    address: /simulator
+    description: Forces the fill of a sandbox order. The channel exists only in the sandbox.
+    servers:
+      - $ref: '#/servers/sandbox'
+    messages:
+      simulateFill:
+        $ref: '#/components/messages/simulateFill'
+
+  sandboxAccount:
+    address: '/accounts/{accountId}'
+    description: Test funds of one sandbox account. The channel exists only in the sandbox.
+    servers:
+      - $ref: '#/servers/sandbox'
+    parameters:
+      accountId:
+        description: Identifier of the account, written as owner/name.
+        default: demo/main
+    messages:
+      balance:
+        $ref: '#/components/messages/balance'
+      resetFunds:
+        $ref: '#/components/messages/resetFunds'
+
+operations:
+  sendSystemStatus:
+    action: send
+    channel:
+      $ref: '#/channels/systemStatus'
+    summary: Send the status of the exchange when a client connects and each time the status changes.
+    messages:
+      - $ref: '#/channels/systemStatus/messages/systemStatus'
+
+  sendBookSnapshot:
+    action: send
+    channel:
+      $ref: '#/channels/marketData'
+    summary: Send the current order book of the symbol when a client connects.
+    messages:
+      - $ref: '#/channels/marketData/messages/bookSnapshot'
+
+  streamTrades:
+    action: send
+    channel:
+      $ref: '#/channels/marketData'
+    summary: Send every trade of the symbol.
+    messages:
+      - $ref: '#/channels/marketData/messages/trade'
+
+  manageSubscription:
+    action: receive
+    channel:
+      $ref: '#/channels/marketData'
+    description: Receive a request to start or stop the stream of one feed of the symbol.
+    messages:
+      - $ref: '#/channels/marketData/messages/subscription'
+
+  placeOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a new order from the client.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/newOrder'
+    reply:
+      channel:
+        $ref: '#/channels/orderEntry'
+      messages:
+        - $ref: '#/channels/orderEntry/messages/executionReport'
+
+  cancelOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a request to cancel an open order.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/cancelOrder'
+
+  receivePing:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a ping that keeps the connection open and answer it with a pong.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/ping'
+    reply:
+      channel:
+        $ref: '#/channels/orderEntry'
+      messages:
+        - $ref: '#/channels/orderEntry/messages/pong'
+
+  sendExecutionReport:
+    action: send
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Send a report each time an order of the account is filled, cancelled or rejected.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/executionReport'
+
+  simulateFill:
+    action: receive
+    channel:
+      $ref: '#/channels/sandboxSimulator'
+    summary: Receive a request to fill an open sandbox order.
+    messages:
+      - $ref: '#/channels/sandboxSimulator/messages/simulateFill'
+
+  send-balance:
+    action: send
+    channel:
+      $ref: '#/channels/sandboxAccount'
+    summary: Send the test funds of the account, or of every account of an owner for an identifier such as demo/*/main.
+    messages:
+      - $ref: '#/channels/sandboxAccount/messages/balance'
+
+  reset-funds:
+    action: receive
+    channel:
+      $ref: '#/channels/sandboxAccount'
+    summary: Receive a request to reset the test funds of the account. An identifier such as demo/*/main resets every account of the owner.
+    messages:
+      - $ref: '#/channels/sandboxAccount/messages/resetFunds'
+
+components:
+  securitySchemes:
+    apiKey:
+      type: httpApiKey
+      name: X-API-Key
+      in: header
+      description: API key of the account, sent in the handshake request.
+
+  messages:
+    systemStatus:
+      payload:
+        type: object
+        properties:
+          status:
+            type: string
+            enum: [online, maintenance, cancel_only]
+          version:
+            type: string
+
+    bookSnapshot:
+      payload:
+        type: object
+        properties:
+          bids:
+            $ref: '#/components/schemas/priceLevels'
+          asks:
+            $ref: '#/components/schemas/priceLevels'
+
+    trade:
+      payload:
+        type: object
+        properties:
+          tradeId:
+            type: integer
+          price:
+            type: string
+          quantity:
+            type: string
+
+    subscription:
+      payload:
+        type: object
+        required: [event, feed]
+        properties:
+          event:
+            type: string
+            enum: [subscribe, unsubscribe]
+          reqid:
+            $ref: '#/components/schemas/reqid'
+          feed:
+            type: string
+            enum: [book, trades]
+            default: book
+            description: The feed of the symbol to start or stop.
+      examples:
+        - name: subscribeToTrades
+          payload:
+            event: subscribe
+            reqid: 1
+            feed: trades
+
+    newOrder:
+      payload:
+        type: object
+        required: [symbol, side, quantity]
+        properties:
+          clientOrderId:
+            type: string
+            description: |
+              Identifier chosen by the client.
+              It must be unique among the open orders of the account.
+          symbol:
+            type: string
+          side:
+            type: string
+            enum: [buy, sell]
+          type:
+            type: string
+            enum: [limit, market]
+            default: limit
+          quantity:
+            type: string
+            description: Quantity to trade, as a decimal string.
+          price:
+            type: string
+            description: Limit price. Required for a limit order.
+          postOnly:
+            type: boolean
+            default: false
+            description: Reject the order when it would trade immediately.
+          stop:
+            type: object
+            description: Turns the order into a stop order.
+            properties:
+              triggerPrice:
+                type: string
+                description: Price that activates the order.
+              trailingOffset:
+                type: number
+                default: 0.5
+                description: Distance between the trigger price and the market price, in percent.
+      examples:
+        - name: limitBuy
+          payload:
+            clientOrderId: my-order-1
+            symbol: btcusd
+            side: buy
+            type: limit
+            quantity: '0.5'
+            price: '54350.40'
+
+    cancelOrder:
+      payload:
+        description: An order is identified either by the identifier of the exchange or by the one the client chose.
+        oneOf:
+          - type: object
+            required: [orderId]
+            properties:
+              orderId:
+                type: integer
+          - type: object
+            required: [clientOrderId]
+            properties:
+              clientOrderId:
+                type: string
+      examples:
+        - payload:
+            orderId: 1029384756
+
+    executionReport:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer
+          status:
+            type: string
+            enum: [accepted, filled, cancelled, rejected]
+          filledQuantity:
+            type: string
+
+    ping:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: ping
+          reqid:
+            $ref: '#/components/schemas/reqid'
+      examples:
+        - payload:
+            event: ping
+            reqid: 42
+
+    pong:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: pong
+          reqid:
+            $ref: '#/components/schemas/reqid'
+
+    simulateFill:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer
+
+    balance:
+      payload:
+        type: object
+        properties:
+          available:
+            type: string
+
+    resetFunds:
+      payload:
+        type: object
+        properties:
+          amount:
+            type: string
+
+  schemas:
+    reqid:
+      type: integer
+      description: Identifier chosen by the client, repeated in the answer.
+
+    priceLevels:
+      type: array
+      items:
+        type: object
+        properties:
+          price:
+            type: string
+          quantity:
+            type: string

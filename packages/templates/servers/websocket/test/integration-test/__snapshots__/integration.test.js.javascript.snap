@@ -740,17 +740,25 @@ const channels = {
 };
 
 /**
- * Finds the channel of a path the way the server finds its route: a route path without parameters comes first,
- * then a {name} part of a route path matches any part of the path.
+ * Finds the channel of a path the way the server finds its route: the path is split into its parts and each part
+ * is decoded (%20 is a space), a route path without parameters comes first, then a {name} part of a route path
+ * matches any part of the path.
  *
  * @param {string} path The path to connect to.
- * @returns {object|undefined} The channel, or undefined when the path matches no route path.
+ * @returns {object|undefined} The channel, or undefined when the path matches no route path or has a broken encoding.
  */
 function findChannel(path) {
-  if (Object.hasOwn(channels, path)) {
-    return channels[path];
+  let parts;
+  try {
+    parts = path.split('/').map((part) => decodeURIComponent(part));
+  } catch {
+    return undefined;
   }
-  const parts = path.split('/');
+  const decodedPath = parts.join('/');
+  // A part with a decoded slash in it can only be the value of a parameter.
+  if (Object.hasOwn(channels, decodedPath) && !parts.some((part) => part.includes('/'))) {
+    return channels[decodedPath];
+  }
   const routePath = Object.keys(channels).find((candidate) => {
     const routeParts = candidate.split('/');
     return routeParts.length === parts.length && routeParts.every((routePart, index) => {

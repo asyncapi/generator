@@ -28,6 +28,11 @@ for (const row of apiMap.calls || []) {
   if (indexCount !== nameCount) {
     problems.push(`${row.id}: v3 takes one item out of ${indexCount} collection(s), but oneOfMany names ${nameCount}`);
   }
+  // The count above sees only an index. `.at()` and `.find()` also take one item, and would pass with no name.
+  const hiddenItem = (row.v3 || '').match(/\.(?:at|find)\s*\(/);
+  if (hiddenItem) {
+    problems.push(`${row.id}: v3 takes one item with "${hiddenItem[0]}"; write it with an index, as in "…all()[0]"`);
+  }
 }
 
 // Ids must be unique across calls[] and filters[].

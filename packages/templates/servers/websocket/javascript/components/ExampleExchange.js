@@ -62,7 +62,8 @@ export function ExampleExchange({ pathname, address, parameters = [], receiveOpe
   const routePath = toJSStringLiteral(getRoutePath(pathname, address));
   const path = toJSStringLiteral(getRoutePath(pathname, fillParameters(address, parameters)));
   const messages = receiveOperations
-    .map((operation) => `\n    ${toJSStringLiteral(exampleMessage(operation))}, // ${operation.id()}`)
+    // A line break in the id would end the line comment, and the rest of the id would be read as code.
+    .map((operation) => `\n    ${toJSStringLiteral(exampleMessage(operation))}, // ${operation.id().replaceAll(/\p{Zl}|\p{Zp}|[\r\n]/gu, ' ')}`)
     .join('');
   // The closing bracket of a channel with messages goes on its own line.
   const closing = receiveOperations.length > 0 ? '\n  ]' : ']';

@@ -107,7 +107,13 @@ const getRoutePath = (pathname, address) => {
   const channelPath = address.startsWith('/') ? address : `/${address}`;
   // Why: an AsyncAPI 3 server `pathname` is optional (Server Object, `pathname`), and nothing stops it from ending
   // with a slash. Without its slashes at both ends, `/v1`, `/v1/` and `v1` all give the same base path.
-  const basePath = (pathname || '').replace(/^\/+|\/+$/g, '');
+  let basePath = pathname || '';
+  while (basePath.startsWith('/')) {
+    basePath = basePath.slice(1);
+  }
+  while (basePath.endsWith('/')) {
+    basePath = basePath.slice(0, -1);
+  }
   if (!basePath) {
     return channelPath;
   }

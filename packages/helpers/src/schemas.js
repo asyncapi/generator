@@ -38,7 +38,9 @@ const getJSDocParam = (field, fieldName, scopePropName) => {
     return `${line}\n${propertyLines.join('\n')}`;
   }
 
-  const description = field.description() ? ` - ${field.description().replace(/\s*(\r?\n|\r)\s*/g, ' ').trim()}` : '';
+  // The lines of a description are joined with one space, without the spaces around each line and without empty lines.
+  const descriptionLines = (field.description() || '').split(/\r?\n|\r/).map((descriptionLine) => descriptionLine.trim()).filter(Boolean);
+  const description = descriptionLines.length > 0 ? ` - ${descriptionLines.join(' ')}` : '';
   return `${line}${description}`;
 };
 

@@ -137,7 +137,7 @@ const toSingleLine = (inputStr) => {
  */
 const toJSStringLiteral = (text) => {
   // JSON.stringify escapes every backslash, line break and double quote. Its double quotes go back to plain ones and the single quotes are escaped instead.
-  const escaped = JSON.stringify(text).slice(1, -1).replaceAll('\\"', '"').replaceAll('\'', '\\\'');
+  const escaped = JSON.stringify(text).slice(1, -1).replaceAll(String.raw`\"`, '"').replaceAll('\'', String.raw`\'`);
   return `'${escaped}'`;
 };
 
@@ -164,7 +164,7 @@ const toJSPropertyAccess = (name) => {
  * @returns {string} The text, without the end of a block comment in it.
  */
 const escapeCommentEnd = (value) => {
-  return String(value).replaceAll('*/', '*\\/');
+  return String(value).replaceAll('*/', String.raw`*\/`);
 };
 
 module.exports = {

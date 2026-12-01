@@ -43,4 +43,8 @@ describe('ExampleExchange component', () => {
   test('starts the path with the pathname of the server and fills the parameter of the address', () => {
     expect(renderExchange('marketData', '/v2')).toMatchSnapshot();
   });
+
+  test('percent-encodes the value that fills a parameter', () => {
+    expect(renderExchange('sandboxAccount')).toMatchSnapshot();
+  });
 });

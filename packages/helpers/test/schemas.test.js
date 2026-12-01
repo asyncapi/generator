@@ -60,4 +60,18 @@ describe('getJSDocParam integration test with AsyncAPI', () => {
     const line = getJSDocParam(payload.attachments, 'attachments', PAYLOAD_SCOPE);
     expect(line).toBe(' * @param {object} options.message.payload.attachments\n');
   });
+
+  it('should put a backslash inside the end of a block comment in a description', () => {
+    const line = getJSDocParam(payload.filter, 'filter', PAYLOAD_SCOPE);
+    expect(line).toBe(' * @param {string} options.message.payload.filter - The files to attach, as a pattern such as **\\/*.json.');
+  });
+
+  it('should document a property that repeats a schema it is inside of without its properties', () => {
+    const lines = getJSDocParam(payload.thread, 'thread', PAYLOAD_SCOPE);
+    expect(lines).toBe([
+      ' * @param {object} options.message.payload.thread',
+      ' * @param {string} options.message.payload.thread.title',
+      ' * @param {object} options.message.payload.thread.parent'
+    ].join('\n'));
+  });
 });

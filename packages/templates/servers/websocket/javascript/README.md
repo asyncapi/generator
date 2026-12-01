@@ -1,7 +1,7 @@
 ## JavaScript WebSocket Server
 
 You can test this template:
-1. Clone the project and run `npm install`
+1. Clone the project, run `npm install`, then build the packages that generation loads: `npm run build -w @asyncapi/generator-react-sdk -w @asyncapi/generator-components`
 2. Navigate to the template with `cd packages/templates/servers/websocket/javascript` and run `npm run test:integration` to generate the WebSocket server
 3. Navigate to the generated server with `cd test/temp/snapshotTestResult/server_trading`
 4. Install dependencies of the generated server: `npm install --no-workspaces` (without the flag, npm installs the whole repository instead)

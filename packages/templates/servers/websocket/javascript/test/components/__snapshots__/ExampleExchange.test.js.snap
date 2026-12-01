@@ -1,29 +1,51 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`ExampleExchange component percent-encodes the value that fills a parameter 1`] = `
+"  '/accounts/{accountId}': {
+    path: '/accounts/demo%2Fmain',
+    messages: [
+      'TODO: replace with a message for reset-funds', // reset-funds
+    ],
+  },
+"
+`;
+
 exports[`ExampleExchange component renders a placeholder for a message without an example 1`] = `
-"  '/simulator': [
-    'TODO: replace with a message for simulateFill', // simulateFill
-  ],
+"  '/simulator': {
+    path: '/simulator',
+    messages: [
+      'TODO: replace with a message for simulateFill', // simulateFill
+    ],
+  },
 "
 `;
 
 exports[`ExampleExchange component renders no message for a channel that only sends 1`] = `
-"  '/status': [],
+"  '/status': {
+    path: '/status',
+    messages: [],
+  },
 "
 `;
 
 exports[`ExampleExchange component renders the example of every receive operation of the channel 1`] = `
-"  '/orders': [
-    '{\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
-    '{\\"orderId\\":1029384756}', // cancelOrder
-    '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
-  ],
+"  '/orders': {
+    path: '/orders',
+    messages: [
+      '{\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
+      '{\\"orderId\\":1029384756}', // cancelOrder
+      '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
+    ],
+  },
 "
 `;
 
 exports[`ExampleExchange component starts the path with the pathname of the server and fills the parameter of the address 1`] = `
-"  '/v2/marketdata/btcusd': [
-    '{\\"event\\":\\"subscribe\\",\\"reqid\\":1,\\"feed\\":\\"trades\\"}', // manageSubscription
-  ],
+"  '/v2/marketdata/{symbol}': {
+    path: '/v2/marketdata/btcusd',
+    messages: [
+      '{\\"event\\":\\"subscribe\\",\\"reqid\\":1,\\"feed\\":\\"trades\\"}', // manageSubscription
+    ],
+  },
 "
 `;

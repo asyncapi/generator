@@ -14,7 +14,7 @@ describe('ServiceRequires component', () => {
     channels = parseResult.document.channels();
   });
 
-  test('requires the handlers of every operation from the service file of each channel', () => {
+  test('requires the service file of each channel into the services object', () => {
     const result = render(<ServiceRequires channels={channels.all()} />);
 
     expect(result).toMatchSnapshot();

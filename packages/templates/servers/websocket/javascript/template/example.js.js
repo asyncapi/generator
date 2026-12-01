@@ -30,8 +30,9 @@ export default function ({ asyncapi, params }) {
 const WebSocket = require('ws');
 const config = require('./src/lib/config');
 
-// The channels of the server, each with the messages the example sends as soon as it connects:
-// one message for every operation the server receives on the channel.
+// The channels of the server, by route path. A route path can have parameters, as in /rooms/{roomId}.
+// Each channel has a path the example can connect to, with a value in place of every parameter, and the messages
+// the example sends as soon as it connects: one message for every operation the server receives on the channel.
 const channels = {`}
       </Text>
       {exchanges}
@@ -39,17 +40,40 @@ const channels = {`}
         {`};
 
 /**
- * Connects to the server at a path and sends the messages of that channel. Then it sends every line typed
+ * Finds the channel of a path the way the server finds its route: a route path without parameters comes first,
+ * then a {name} part of a route path matches any part of the path.
+ *
+ * @param {string} path The path to connect to.
+ * @returns {object|undefined} The channel, or undefined when the path matches no route path.
+ */
+function findChannel(path) {
+  if (Object.hasOwn(channels, path)) {
+    return channels[path];
+  }
+  const parts = path.split('/');
+  const routePath = Object.keys(channels).find((candidate) => {
+    const routeParts = candidate.split('/');
+    return routeParts.length === parts.length && routeParts.every((routePart, index) => {
+      const isParameter = routePart.startsWith('{') && routePart.endsWith('}');
+      return isParameter ? parts[index] !== '' : routePart === parts[index];
+    });
+  });
+  return channels[routePath];
+}
+
+/**
+ * Connects to the server at a path and sends the messages of its channel. Then it sends every line typed
  * in the terminal and prints every message the server sends, until Ctrl+C or the server closes the connection.
  *
- * @param {string} path The path of the channel to connect to.
+ * @param {string} path The path to connect to.
+ * @param {string[]} messages The messages of the channel of the path.
  */
-function chat(path) {
+function chat(path, messages) {
   const connection = new WebSocket(\`ws://localhost:\${config.port}\${path}\`);
 
   connection.on('open', () => {
     console.log(\`Connected to \${path}. Type a message and press Enter to send it. Press Ctrl+C to quit.\`);
-    for (const message of channels[path]) {
+    for (const message of messages) {
       console.log('sending:', message);
       connection.send(message);
     }
@@ -73,16 +97,17 @@ function chat(path) {
   });
 }
 
-// The channel to connect to: the first argument of the script, with or without its leading slash,
-// or the first channel of the server.
-const paths = Object.keys(channels);
-const argument = process.argv[2] || paths[0] || '';
+// The path to connect to: the first argument of the script, with or without its leading slash,
+// or the path of the first channel of the server. The argument can have any value in place of a parameter.
+const routePaths = Object.keys(channels);
+const argument = process.argv[2] || channels[routePaths[0]]?.path || '';
 const path = argument.startsWith('/') ? argument : \`/\${argument}\`;
+const channel = findChannel(path);
 
-if (paths.includes(path)) {
-  chat(path);
+if (channel) {
+  chat(path, channel.messages);
 } else {
-  console.error(paths.length ? \`There is no channel \${path}. The server has: \${paths.join(', ')}\` : 'The server has no channel to connect to.');
+  console.error(routePaths.length ? \`There is no channel \${path}. The server has: \${routePaths.join(', ')}\` : 'The server has no channel to connect to.');
   process.exitCode = 1;
 }`}
       </Text>

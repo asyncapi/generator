@@ -253,6 +253,19 @@ components:
                 description: The display name of the user.
           attachments:
             type: object
+          filter:
+            type: string
+            description: The files to attach, as a pattern such as **/*.json.
+          thread:
+            $ref: '#/components/schemas/Thread'
+  schemas:
+    Thread:
+      type: object
+      properties:
+        title:
+          type: string
+        parent:
+          $ref: '#/components/schemas/Thread'
   parameters:
     symbol:
       description: >

@@ -2,10 +2,13 @@
 
 exports[`ServiceRequires component renders nothing without channels 1`] = `""`;
 
-exports[`ServiceRequires component requires the handlers of every operation from the service file of each channel 1`] = `
-"const { sendSystemStatus } = require('./services/system-status');
-const { sendBookSnapshot, streamTrades, manageSubscription } = require('./services/market-data');
-const { sendExecutionReport, placeOrder, cancelOrder, receivePing } = require('./services/order-entry');
-const { simulateFill } = require('./services/sandbox-simulator');
+exports[`ServiceRequires component requires the service file of each channel into the services object 1`] = `
+"const services = {
+  'system-status': require('./services/system-status'),
+  'market-data': require('./services/market-data'),
+  'order-entry': require('./services/order-entry'),
+  'sandbox-simulator': require('./services/sandbox-simulator'),
+  'sandbox-account': require('./services/sandbox-account'),
+};
 "
 `;

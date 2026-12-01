@@ -1,6 +1,7 @@
 import path from 'path';
 import { render } from '@asyncapi/generator-react-sdk';
 import { Parser, fromFile } from '@asyncapi/parser';
+import { getChannelFileName } from '@asyncapi/generator-helpers';
 import { Route } from '../../components/Route';
 
 const parser = new Parser();
@@ -25,7 +26,7 @@ describe('Route component', () => {
     const channel = channels.get(channelId);
     const operations = channel.operations();
     return render(
-      <Route pathname={pathname} address={channel.address()} sendOperations={operations.filterBySend()} receiveOperations={operations.filterByReceive()} />
+      <Route pathname={pathname} address={channel.address()} fileName={getChannelFileName(channel)} sendOperations={operations.filterBySend()} receiveOperations={operations.filterByReceive()} />
     );
   }
 
@@ -43,6 +44,10 @@ describe('Route component', () => {
 
   test('renders the route of a channel that only receives', () => {
     expect(renderRoute('sandboxSimulator')).toMatchSnapshot();
+  });
+
+  test('calls a handler whose operation id is not a valid identifier in brackets', () => {
+    expect(renderRoute('sandboxAccount')).toMatchSnapshot();
   });
 
   test('starts the route path with the pathname of the server', () => {

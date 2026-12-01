@@ -1,5 +1,5 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
-import { getServer, getServerChannels } from '@asyncapi/generator-helpers';
+import { getChannelFileName, getServer, getServerChannels } from '@asyncapi/generator-helpers';
 import { ServiceRequires } from '../../../components/ServiceRequires';
 import { Route } from '../../../components/Route';
 
@@ -24,6 +24,7 @@ export default function ({ asyncapi, params }) {
       <Route
         pathname={pathname}
         address={channel.address()}
+        fileName={getChannelFileName(channel)}
         sendOperations={operations.filterBySend()}
         receiveOperations={operations.filterByReceive()}
       />

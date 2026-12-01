@@ -21,6 +21,13 @@ describe('MessageHandlers component', () => {
     expect(result).toMatchSnapshot();
   });
 
+  test('writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary', () => {
+    const operations = channels.get('sandboxAccount').operations().filterByReceive();
+    const result = render(<MessageHandlers operations={operations} />);
+
+    expect(result).toMatchSnapshot();
+  });
+
   test('renders nothing when the channel has no receive operation', () => {
     const result = render(<MessageHandlers operations={[]} />);
 

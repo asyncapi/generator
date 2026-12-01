@@ -3,7 +3,8 @@ const { cleanTestResultPaths } = require('@asyncapi/generator-helpers');
 const { generateAndVerify } = require('./common-test.js');
 // A trading API written from the server's perspective, shaped like the public APIs of crypto exchanges.
 // Its production server has a pathname, and its channels differ: one only sends, one has a parameter in its address
-// and a query binding, one has several receive operations and a reply, and one exists only on the sandbox server.
+// and a query binding, one has several receive operations and a reply, and two exist only on the sandbox server.
+// One of those two has operation ids that are not valid JavaScript identifiers.
 const asyncapi_v3_path_trading_server = path.resolve(__dirname, './__fixtures__/asyncapi-trading-server.yml');
 
 /**

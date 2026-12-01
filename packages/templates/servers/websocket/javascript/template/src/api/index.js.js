@@ -16,19 +16,21 @@ const routes = require('./routes');
 
 // Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
 // a {name} part matches any part of the request path, and its value goes to the handler in params.
-// A request path arrives percent-encoded (a space is %20), so it is decoded first. A path with a broken encoding matches no route.
+// A request path arrives percent-encoded (a space is %20). It is split into its parts first and each part is decoded after,
+// so an encoded slash (%2F) stays inside its part. A path with a broken encoding matches no route.
 const findRoute = (pathname) => {
-  let path;
+  let parts;
   try {
-    path = decodeURIComponent(pathname);
+    parts = pathname.split('/').map((part) => decodeURIComponent(part));
   } catch {
     return null;
   }
+  const path = parts.join('/');
   // A route without parameters comes first: /rooms/lobby wins over /rooms/{roomId}.
-  if (routes.has(path)) {
+  // A part with a decoded slash in it can only be the value of a parameter.
+  if (routes.has(path) && !parts.some((part) => part.includes('/'))) {
     return { handler: routes.get(path), path, params: {} };
   }
-  const parts = path.split('/');
   for (const [routePath, handler] of routes) {
     const routeParts = routePath.split('/');
     const params = {};

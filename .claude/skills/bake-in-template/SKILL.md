@@ -740,7 +740,7 @@ Write `TARGET_PATH/README.md` from this template:
 ## <Target>[ <Stack>] <Protocol> <Role>
 
 You can test this template:
-1. Clone the project and run `npm install`
+1. Clone the project, run `npm install`, then build the packages that generation loads: `npm run build -w @asyncapi/generator-react-sdk -w @asyncapi/generator-components`
 2. Navigate to `<TARGET_PATH>` and run `npm run test:integration` to generate the <Protocol> <role>
 3. Navigate to the generated <role> with `cd test/temp/snapshotTestResult/<folder>`
 4. Install dependencies of the generated <role>: `<install command>`

@@ -56,3 +56,21 @@ service.receivePing = async (ws, { message, path, query, params }) => {
 };
 "
 `;
+
+exports[`MessageHandlers component writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary 1`] = `
+"
+/**
+ * Receive a request to reset the test funds of the account. An identifier such as demo/*\\\\/main resets every account of the owner.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.amount
+ */
+service['reset-funds'] = async (ws, { message, path, query, params }) => {
+  ws.send('Message from reset-funds: Implement here your business logic that reacts on messages sent from a client.');
+};
+"
+`;

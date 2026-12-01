@@ -21,6 +21,13 @@ describe('ConnectHandlers component', () => {
     expect(result).toMatchSnapshot();
   });
 
+  test('writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary', () => {
+    const operations = channels.get('sandboxAccount').operations().filterBySend();
+    const result = render(<ConnectHandlers operations={operations} />);
+
+    expect(result).toMatchSnapshot();
+  });
+
   test('renders nothing when the channel has no send operation', () => {
     const result = render(<ConnectHandlers operations={[]} />);
 

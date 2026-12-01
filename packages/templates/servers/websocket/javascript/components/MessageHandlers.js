@@ -1,5 +1,6 @@
 import { Text } from '@asyncapi/generator-react-sdk';
 import { getJSDocParam, getOperationMessages, toSingleLine } from '@asyncapi/generator-helpers';
+import { escapeCommentEnd, toPropertyAccess, toStringLiteral } from '../helpers/javascript';
 
 /**
  * Builds the JSDoc `@param` lines for the properties of a message's payload schema.
@@ -41,7 +42,7 @@ function getMessageJSDocParams(operation) {
 /**
  * Renders one message handler for every receive operation of a channel.
  * The generated server calls all of these handlers for each message a client sends on the channel.
- * Each handler is named by the operation's `id()`, the name `src/api/routes.js` imports it by.
+ * Each handler is named by the operation's `id()`, the name `src/api/routes.js` calls it by.
  *
  * @param {object} props - Component props.
  * @param {object[]} props.operations - The receive operations of the channel, in document order.
@@ -50,20 +51,21 @@ function getMessageJSDocParams(operation) {
 export function MessageHandlers({ operations }) {
   return operations.map((operation) => {
     const messageDocs = getMessageJSDocParams(operation).map((line) => `\n${line}`).join('');
+    const message = `Message from ${operation.id()}: Implement here your business logic that reacts on messages sent from a client.`;
 
     return (
       <Text>
         {`
 /**
- * ${toSingleLine(operation.summary() || operation.description() || '').trim()}
+ * ${escapeCommentEnd(toSingleLine(operation.summary() || operation.description() || '').trim())}
  * @param {object} ws WebSocket connection.
  * @param {object} options
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.${messageDocs}
  */
-service.${operation.id()} = async (ws, { message, path, query, params }) => {
-  ws.send('Message from ${operation.id()}: Implement here your business logic that reacts on messages sent from a client.');
+service${toPropertyAccess(operation.id())} = async (ws, { message, path, query, params }) => {
+  ws.send(${toStringLiteral(message)});
 };`}
       </Text>
     );

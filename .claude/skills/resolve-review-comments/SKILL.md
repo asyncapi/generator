@@ -132,7 +132,7 @@ List the changed files with `git status --porcelain`, which also shows files a f
 
 1. **Snapshots.** `git diff --stat -- '**/__snapshots__/**'`. Every changed snapshot must be explained by an accepted fix. Unexplained churn is a stop: revert the snapshot and re-check the fix.
 2. **Docs.** The `docs` commands rewrite `apps/generator/docs/api_components.md`, `apps/generator/docs/api.md` and `apps/react-sdk/API.md`. Commit the one that changed.
-3. **Changesets.** Each changed path needs a changeset naming the published package it ships through (AGENTS.md 2.5): `packages/templates/**` and `apps/generator/**` are `@asyncapi/generator`; `packages/components/**` is `@asyncapi/generator-components`; `packages/helpers/**` is `@asyncapi/generator-helpers`; `apps/keeper/**` is `@asyncapi/keeper`; `apps/react-sdk/**` is `@asyncapi/generator-react-sdk`. Other paths need none. If `grep -l "<package>" .changeset/*.md` finds nothing, add a `patch` changeset and tell the user. Never name a `packages/templates/*` package in a changeset.
+3. **Changesets.** Each changed path needs a changeset naming the published package it ships through (AGENTS.md 2.5): `packages/templates/**` and `apps/generator/**` are `@asyncapi/generator`; `packages/components/**` is `@asyncapi/generator-components`; `packages/helpers/**` is `@asyncapi/generator-helpers`; `apps/keeper/**` is `@asyncapi/keeper`; `apps/hooks/**` is `@asyncapi/generator-hooks`; `apps/react-sdk/**` is `@asyncapi/generator-react-sdk`. Other paths need none. If `grep -l "<package>" .changeset/*.md` finds nothing, add a `patch` changeset and tell the user. Never name a `packages/templates/*` package in a changeset.
 
 ## 7. Commit
 
@@ -149,10 +149,12 @@ Post replies after the commit exists, so `<sha>` is real (`git rev-parse --short
 
 | Tier | `fix` | `reject` | `already fixed` | `discuss` |
 |---|---|---|---|---|
-| 1 CodeRabbit thread | Reply `Fixed in <sha>. <one sentence>`, then resolve | Reply `@coderabbitai <rule>`, then resolve | Reply `Already addressed in <sha of the fixing commit>.`, then resolve | n/a |
+| 1 CodeRabbit thread | Reply `Fixed in <sha>. <one sentence>`, then resolve if `<sha>` is on the PR | Reply `@coderabbitai <rule>`, then resolve | Reply `Already addressed in <sha of the fixing commit>.`, then resolve if that commit is on the PR | n/a |
 | 2 Human thread | Reply `Fixed in <sha>. <one sentence>`. **Never resolve** | n/a | Reply naming the commit. **Never resolve** | Post the reply draft. **Never resolve** |
 
 `<rule>` is the general rule with its AGENTS.md section, not the one-off fact; the `@coderabbitai` tag makes the bot store it as a learning.
+
+**Resolve only what the PR shows.** A Tier 1 thread whose reply cites a commit is resolved only when that commit is on the PR: step 7 pushed it, or `git merge-base --is-ancestor <sha> <head_sha>` succeeds. Otherwise post the reply without `--resolve` and list the thread in the summary as open until pushed. A resolved thread is not harvested again, so resolving it early would hide a fix that never reached the PR. A `reject` reply cites no commit and is always resolved.
 
 For each reply, write the text to `<work_dir>/reply-<id>.md` with the `Write` tool, then run:
 
@@ -160,13 +162,13 @@ For each reply, write the text to `<work_dir>/reply-<id>.md` with the `Write` to
 node .claude/skills/resolve-review-comments/scripts/post-reply.js <threads_file> <id> <work_dir>/reply-<id>.md [--resolve]
 ```
 
-Pass `--resolve` for Tier 1 items only; the script refuses it on a human thread and posts nothing. In its output:
+Pass `--resolve` for Tier 1 items only, and only when the rule above allows it; the script refuses it on a human thread and posts nothing. In its output:
 
 - `duplicate: true` means the same text was already on the thread. Treat the item as replied.
-- `resolve_error` means the user may not resolve threads on this PR, which happens on someone else's PR. Say so once and do not retry.
+- `resolve_error` is the reason the thread was not resolved; the reply itself is posted. Show the user that error. If it is a permission refusal, which happens on someone else's PR, say so once and stop passing `--resolve`. For any other error, write the reply file again and run the same command once more: the reply is not posted twice.
 - Exit 1 means the reply is not on the thread. Its text is still in the reply file. Continue with the rest, then show the user every unposted reply.
 
-End with what was done: the commit's short sha if there is one, the replies posted, the threads resolved, and anything skipped. Without `--push`, add `Run git push when ready. CodeRabbit re-reviews automatically on push.`
+End with what was done: the commit's short sha if there is one, the replies posted, the threads resolved, and anything skipped. Without `--push`, add `Run git push when ready. CodeRabbit re-reviews automatically on push.` If threads were left open for an unpushed commit, add that they can be resolved on GitHub after the push, or by running this skill again.
 
 ## Non-goals
 

@@ -39,8 +39,9 @@ function postReply(prNumber, item, text, replyFile) {
 
 function main(argv) {
   const flags = argv.filter((arg) => arg.startsWith('--'));
-  const [threadsFile, id, replyFile] = argv.filter((arg) => !arg.startsWith('--'));
-  if (!replyFile || flags.some((flag) => flag !== '--resolve' && flag !== '--dry-run')) {
+  const positional = argv.filter((arg) => !arg.startsWith('--'));
+  const [threadsFile, id, replyFile] = positional;
+  if (positional.length !== 3 || flags.some((flag) => flag !== '--resolve' && flag !== '--dry-run')) {
     stop('Usage: post-reply.js <threads_file> <item id> <reply file> [--resolve] [--dry-run]');
   }
   const resolve = flags.includes('--resolve');
@@ -66,7 +67,8 @@ function main(argv) {
   if (resolve && thread.isResolved) {
     result.resolved = true;
   } else if (resolve) {
-    // Not retried: a refusal means the user may not resolve threads on this PR.
+    // Not retried here. The error may be a refusal (the user may not resolve threads on this PR)
+    // or a transient failure; the caller reads resolve_error and decides.
     const response = run('gh', ['api', 'graphql', '-f', `query=${RESOLVE_MUTATION}`, '-f', `threadId=${item.thread_id}`]);
     result.resolved = response.ok;
     if (!response.ok) result.resolve_error = response.error;

@@ -14,7 +14,7 @@ Two rules govern everything below:
 
 Three steps are scripts in [scripts/](scripts/). Run each with `node` from the repo root, as written. A script prints JSON on success. On a failed check it prints one line and exits 1: stop and show the user that line.
 
-Arguments, both optional: a PR number or URL, and `--push` to push after committing. Without `--push` the user pushes.
+Arguments, both optional: a PR number or URL, and `--push` to push after committing without asking. Without `--push` the skill asks before it pushes.
 
 ## 1. Find the PR
 
@@ -136,12 +136,13 @@ List the changed files with `git status --porcelain`, which also shows files a f
 
 ## 7. Commit
 
-Skip this step if no item changed a file. Commit rules follow CLAUDE.md 2.3. Specific to this skill:
+Skip the commit if no item changed a file. Commit rules follow CLAUDE.md 2.3. Specific to this skill:
 
 - **Subject:** same type prefix as `pr_title`, describing what changed, not "address review comments". Example: `fix: guard language lookup against inherited keys in RegisterOutgoingProcessor`.
 - **Body:** one bullet per handled item, `<path>: <decision>`. Commits are squashed on merge and their messages concatenated, so this becomes permanent history.
 - **Scope:** `git add` only the files the accepted fixes touched or regenerated. Never `git add -A`.
-- **Push** only if `--push` was passed: `git push <push_url> HEAD:<head_branch>`. Push to the URL, not to a remote name, so the commit can only reach the PR's own repository. If `push_url` is `null`, do not push; tell the user.
+- **Push before replying.** A reply that cites a commit is posted only once that commit is on the PR, so the push comes before step 8. It applies whenever HEAD is ahead of `head_sha`, even if this run made no commit. With `--push`, run `git push <push_url> HEAD:<head_branch>`. Without it, ask the user once: push now with that command, wait while they push themselves, or continue without pushing. Push to the URL, not to a remote name, so the commit can only reach the PR's own repository. If `push_url` is `null`, the skill cannot push: say so and offer only the last two choices.
+- **Confirm the push.** The commit is on the PR when `gh pr view <pr_number> --repo asyncapi/generator --json headRefOid --jq .headRefOid` prints the same sha as `git rev-parse HEAD`.
 
 ## 8. Reply and resolve
 
@@ -149,12 +150,14 @@ Post replies after the commit exists, so `<sha>` is real (`git rev-parse --short
 
 | Tier | `fix` | `reject` | `already fixed` | `discuss` |
 |---|---|---|---|---|
-| 1 CodeRabbit thread | Reply `Fixed in <sha>. <one sentence>`, then resolve if `<sha>` is on the PR | Reply `@coderabbitai <rule>`, then resolve | Reply `Already addressed in <sha of the fixing commit>.`, then resolve if that commit is on the PR | n/a |
+| 1 CodeRabbit thread | Reply `Fixed in <sha>. <one sentence>`, then resolve | Reply `@coderabbitai <rule>`, then resolve | Reply `Already addressed in <sha of the fixing commit>.`, then resolve | n/a |
 | 2 Human thread | Reply `Fixed in <sha>. <one sentence>`. **Never resolve** | n/a | Reply naming the commit. **Never resolve** | Post the reply draft. **Never resolve** |
 
 `<rule>` is the general rule with its AGENTS.md section, not the one-off fact; the `@coderabbitai` tag makes the bot store it as a learning.
 
-**Resolve only what the PR shows.** A Tier 1 thread whose reply cites a commit is resolved only when that commit is on the PR: step 7 pushed it, or `git merge-base --is-ancestor <sha> <head_sha>` succeeds. Otherwise post the reply without `--resolve` and list the thread in the summary as open until pushed. A resolved thread is not harvested again, so resolving it early would hide a fix that never reached the PR. A `reject` reply cites no commit and is always resolved.
+**Reply only with what the PR shows.** A reply that cites a commit is posted only when that commit is on the PR (step 7), and a Tier 1 thread is resolved in the same call. That way the PR author resolves the thread, and no thread is closed for a fix that never reached the PR. Post these replies first, straight after the push: CodeRabbit re-reviews on push and resolves the threads it finds fixed, and it has no setting to turn that off.
+
+If the commit is not on the PR, post no reply that cites it. Post the replies that cite no commit (`reject`, `discuss`) or a commit that is already on the PR, and list the rest in the summary as not posted. A later run, after the push, finds those items `already fixed`.
 
 For each reply, write the text to `<work_dir>/reply-<id>.md` with the `Write` tool, then run:
 
@@ -162,13 +165,13 @@ For each reply, write the text to `<work_dir>/reply-<id>.md` with the `Write` to
 node .claude/skills/resolve-review-comments/scripts/post-reply.js <threads_file> <id> <work_dir>/reply-<id>.md [--resolve]
 ```
 
-Pass `--resolve` for Tier 1 items only, and only when the rule above allows it; the script refuses it on a human thread and posts nothing. In its output:
+Pass `--resolve` for Tier 1 items only; the script refuses it on a human thread and posts nothing. In its output:
 
 - `duplicate: true` means the same text was already on the thread. Treat the item as replied.
 - `resolve_error` is the reason the thread was not resolved; the reply itself is posted. Show the user that error. If it is a permission refusal, which happens on someone else's PR, say so once and stop passing `--resolve`. For any other error, write the reply file again and run the same command once more: the reply is not posted twice.
 - Exit 1 means the reply is not on the thread. Its text is still in the reply file. Continue with the rest, then show the user every unposted reply.
 
-End with what was done: the commit's short sha if there is one, the replies posted, the threads resolved, and anything skipped. Without `--push`, add `Run git push when ready. CodeRabbit re-reviews automatically on push.` If threads were left open for an unpushed commit, add that they can be resolved on GitHub after the push, or by running this skill again.
+End with what was done: the commit's short sha if there is one, the replies posted, the threads resolved, and anything skipped. After a push, add `CodeRabbit re-reviews automatically on push.` If the commit was left unpushed, list the items whose replies were not posted and add `Run git push, then run this skill again to reply and resolve.`
 
 ## Non-goals
 

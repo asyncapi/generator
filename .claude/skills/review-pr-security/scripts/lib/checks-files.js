@@ -201,8 +201,24 @@ function readLine(line) {
     comment,
     key: key[1].replace(/^["']|["']$/g, '').toLowerCase(),
     keyColumn: column,
-    blockHeader: v !== '' && (v[0] === '|' || v[0] === '>')
+    blockHeader: v !== '' && (v[0] === '|' || v[0] === '>'),
+    emptyValue: v === ''
   };
+}
+
+// Why: a key with an empty value takes its value from the next deeper line, and a multi-line quoted scalar or flow
+// collection that starts there can continue on a line at or below the key's column, where the reader would take it for a
+// comment or another key while YAML keeps it in the value. So the first such line must be one the reader can place: for a
+// sink key any first value line, for any other key one that opens a quote or a flow collection.
+function emptyValueReadable(rows, index, keyColumn, isSink) {
+  for (let i = index + 1; i < rows.length; i++) {
+    const rest = rows[i].trimStart();
+    if (rest === '' || rest[0] === '#') continue;
+    if (rows[i].length - rest.length <= keyColumn) return true;
+    if (!isSink && !/^["'{[]/.test(rest)) return true;
+    return readValue(rest, false).ok;
+  }
+  return true;
 }
 
 // Reads the head file once, top to bottom. Returns the 1-based numbers of every line that is part of a run: or script:
@@ -211,11 +227,15 @@ function readLine(line) {
 // read as YAML, and the key line with its body is one segment, read raw. Every other line is a segment of its own with
 // its YAML comment (as readLine finds it) removed. Anything the reader cannot place with certainty (a line break other
 // than LF or CRLF, a normally read line that readLine rejects) makes the file ambiguous: one raw segment in which every
-// line is a sink.
+// line is a sink. Also returns body (the lines owned by a run or script key, key line excluded) and stripped (each
+// normally read line without its comment); both are empty for an ambiguous file. A key with an empty value whose first
+// value line the reader cannot place (see emptyValueReadable) makes the file ambiguous too.
 function readStructure(text) {
   const source = text.startsWith(BOM) ? text.slice(BOM.length) : text;
   const rows = source.split('\n').map((l) => l.replace(/\r$/, ''));
   const sink = new Set();
+  const body = new Set();
+  const stripped = new Map();
   const segments = [];
   let owner = null;
   let ambiguous = OTHER_LINE_BREAK.test(source);
@@ -224,7 +244,10 @@ function readStructure(text) {
     const indent = line.length - line.trimStart().length;
     if (owner && (line.trim() === '' || indent > owner.keyColumn)) {
       owner.segment.lines.push(line);
-      if (owner.isSink) sink.add(n);
+      if (owner.isSink) {
+        sink.add(n);
+        body.add(n);
+      }
       return;
     }
     owner = null;
@@ -236,9 +259,10 @@ function readStructure(text) {
     }
     const read = readLine(line);
     if (!read.ok) ambiguous = true;
-    const stripped = read.comment === -1 ? line : line.slice(0, read.comment);
+    const cut = read.comment === -1 ? line : line.slice(0, read.comment);
     if (read.key !== undefined) {
       const isSink = read.key === 'run' || read.key === 'script';
+      if (read.emptyValue && !emptyValueReadable(rows, index, read.keyColumn, isSink)) ambiguous = true;
       if (isSink || read.blockHeader) {
         // A sink key line is read raw, comment included: at worst an expression in a comment is flagged.
         const segment = { first: n, lines: [line] };
@@ -249,13 +273,14 @@ function readStructure(text) {
       }
     }
     if (FLOW_SINK_KEY.test(line)) sink.add(n);
-    if (stripped.trim() !== '') segments.push({ first: n, lines: [stripped] });
+    stripped.set(n, cut);
+    if (cut.trim() !== '') segments.push({ first: n, lines: [cut] });
   });
   if (ambiguous) {
     rows.forEach((_, i) => sink.add(i + 1));
-    return { sink, segments: [{ first: 1, lines: rows }], ambiguous };
+    return { sink, body: new Set(), stripped: new Map(), segments: [{ first: 1, lines: rows }], ambiguous };
   }
-  return { sink, segments, ambiguous };
+  return { sink, body, stripped, segments, ambiguous };
 }
 
 // Reads every dollar-brace-brace expression out of a text that may span several lines. A single-quoted string literal
@@ -338,7 +363,7 @@ const untrustedOffsets = (code) =>
 // and the secrets each line uses (a lower-case name, or '*' for every secret at once). Both readings of an
 // expression count.
 function analyze(text) {
-  const { sink, segments } = readStructure(text);
+  const { sink, body, stripped, segments, ambiguous } = readStructure(text);
   const untrusted = new Set();
   const secrets = new Map();
   const use = (n, name) => secrets.set(n, (secrets.get(n) || new Set()).add(name));
@@ -366,7 +391,18 @@ function analyze(text) {
     }
     segment.lines.forEach((line, i) => { if (SECRETS_INHERIT.test(line)) use(segment.first + i, '*'); });
   }
-  return { sink, untrusted, secrets };
+  return { sink, untrusted, secrets, body, stripped, ambiguous };
+}
+
+// The text the structural M18 rules (trigger, permissions, PR-head reference) read for line n. A line the reader placed
+// is read without its YAML comment; a line inside a run or script body is shell or script text, so the trigger and
+// permission rules skip it (structural is null) while the PR-head rule still reads it raw. An ambiguous file, and any line
+// the reader did not place, is read raw (fail closed).
+function ruleTexts(facts, n, raw) {
+  if (facts.ambiguous) return { structural: raw, headRef: raw };
+  if (facts.body.has(n)) return { structural: null, headRef: raw };
+  const text = facts.stripped.has(n) ? facts.stripped.get(n) : raw;
+  return { structural: text, headRef: text };
 }
 
 function workflowChecks(f, ctx, flag, wholeFile) {
@@ -374,10 +410,15 @@ function workflowChecks(f, ctx, flag, wholeFile) {
   const baseText = wholeFile ? null : readOr(ctx.readBase, f.oldPath || f.path);
   const headLines = head === null ? null : head.split('\n');
   const added = wholeFile ? (headLines || []).map((text, i) => ({ line: i + 1, text })) : (f.addedLines || []);
-  const privileged = PRIVILEGED_TRIGGER.test(head === null ? added.map((a) => a.text).join('\n') : head);
   const baseSecrets = new Set();
   if (baseText !== null) for (const names of analyze(baseText).secrets.values()) for (const name of names) baseSecrets.add(name);
   const headFacts = head === null ? null : analyze(head);
+  const privileged = head === null
+    ? PRIVILEGED_TRIGGER.test(added.map((a) => a.text).join('\n'))
+    : headLines.some((raw, i) => {
+      const { structural } = ruleTexts(headFacts, i + 1, raw.replace(/\r$/, ''));
+      return structural !== null && PRIVILEGED_TRIGGER.test(structural);
+    });
 
   for (const line of added) {
     const text = line.text;
@@ -387,19 +428,20 @@ function workflowChecks(f, ctx, flag, wholeFile) {
     const facts = known ? headFacts : analyze(text);
     const n = known ? line.line : 1;
     const reasons = [];
-    if (PRIVILEGED_TRIGGER.test(text)) {
+    const { structural, headRef } = ruleTexts(facts, n, text);
+    if (structural !== null && PRIVILEGED_TRIGGER.test(structural)) {
       reasons.push('a new trigger lets a workflow run with repository secrets on input from a pull request or an issue');
     }
     if (facts.sink.has(n) && facts.untrusted.has(n)) {
       reasons.push('text a pull request controls is placed straight into a shell command or script');
     }
-    if (WRITE_ALL.test(text) || WRITE_SCOPE.test(text) || WRITE_INLINE.test(text)) {
+    if (structural !== null && (WRITE_ALL.test(structural) || WRITE_SCOPE.test(structural) || WRITE_INLINE.test(structural))) {
       reasons.push('the workflow is granted write permission');
     }
     if ([...(facts.secrets.get(n) || [])].some((name) => !baseSecrets.has(name))) {
       reasons.push('the workflow uses a secret the file did not use before');
     }
-    if (privileged && PR_HEAD_REFERENCE.test(text)) {
+    if (privileged && PR_HEAD_REFERENCE.test(headRef)) {
       reasons.push('a workflow with a privileged trigger reads the pull request head, which is code the author controls');
     }
     if (reasons.length) flag('M18', 'block', f.path, text.trim(), reasons[0], line.line);

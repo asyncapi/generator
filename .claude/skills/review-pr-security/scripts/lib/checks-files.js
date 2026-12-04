@@ -11,15 +11,18 @@ const PR_HEAD_REFERENCE = /github\.event\.(?:pull_request\.head|workflow_run\.he
 const WRITE_ALL = /^\s*(-\s+)?["']?permissions["']?:\s*["']?write-all\b/;
 const WRITE_SCOPE = /^\s*(-\s+)?["']?[\w-]+["']?:\s*["']?write["']?\s*(#.*)?$/;
 const WRITE_INLINE = /\bpermissions["']?:\s*\{[^}]*:\s*["']?write\b/;
-const UNTRUSTED_INPUTS = /\binputs\b/;
+const UNTRUSTED_INPUTS = /\binputs\b/i;
 // The github context is untrusted as a whole; only named members other than event and head_ref are safe to read.
-const GITHUB_CONTEXT = /\bgithub\b(?!\s*\.\s*(?!event\b|head_ref\b)[A-Za-z_]\w*)/;
-const WHOLE_SECRETS = /\bsecrets\b(?!\s*[.[])/g;
-const NAMED_SECRET = /\bsecrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*''\s*\])/g;
+const GITHUB_CONTEXT = /\bgithub\b(?!\s*\.\s*(?!event\b|head_ref\b)[A-Za-z_]\w*)/i;
+const WHOLE_SECRETS = /\bsecrets\b(?!\s*[.[])/i;
+const NAMED_SECRET = /\bsecrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*''\s*\])/gi;
+// Second reading, over text where quotes are not understood: a secrets word right after a quote is a string, not a use.
+const PLAIN_WHOLE_SECRETS = /(?<!['"])\bsecrets\b(?!\s*[.[])/i;
+const PLAIN_NAMED_SECRET = /(?<!['"])\bsecrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*['"]([^'"]*)['"]\s*\])/gi;
 const MAPPING_KEY = /^([ \t]*)((?:-[ \t]+)*)(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_.-]+))[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
 const BLOCK_HEADER = /^[|>][+\-0-9]*[ \t]*(#.*)?$/;
 const FLOW_SINK_KEY = /[{,]\s*["']?(?:run|script)["']?\s*:/;
-const SECRETS_INHERIT = /^\s*(-\s+)?["']?secrets["']?:\s*["']?inherit\b/;
+const SECRETS_INHERIT = /^\s*(-\s+)?["']?secrets["']?:\s*["']?inherit\b/i;
 const SCOPED_TITLE = /^(docs|test)(\(.+\))?!?:/i;
 const SCOPE_CONTEXTS = ['install', 'ci', 'ships', 'agent'];
 const TEMPLATE_LIST = 'apps/generator/lib/templates/BakedInTemplatesList.json';
@@ -78,41 +81,100 @@ function checkMisplaced(f, flag) {
   }
 }
 
-// Reads the head file once, top to bottom, and returns the 1-based numbers of every line that is part of a run: or
-// script: value. A key that owns a value (a sink key, or any other key with a block scalar) owns every following
-// blank line and every line indented deeper than the key, and those lines are never read as YAML, so shell text that
-// looks like a key cannot end the block.
-function sinkLines(text) {
-  const sink = new Set();
-  let owner = null;
-  text.split('\n').forEach((raw, index) => {
-    const n = index + 1;
-    const line = raw.replace(/\r$/, '');
-    // Why: YAML forbids tabs in indentation, so a tab-indented line cannot be placed and is treated as a sink line.
-    if (/^ *\t/.test(line)) {
-      sink.add(n);
-      return;
+const VALUE_START = ' \t:[{,-';
+
+// Scans one line of YAML (expressions already blanked). Reports where a comment starts, whether a quoted scalar opens
+// and does not close, whether flow brackets fail to balance, and whether an anchor or alias is used.
+function scanLine(line) {
+  let quote = null;
+  let depth = 0;
+  const result = { comment: -1, unclosed: false, unbalanced: false, alias: false };
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    const before = i === 0 ? ' ' : line[i - 1];
+    if (quote === "'") {
+      if (c === "'") {
+        if (line[i + 1] === "'") i++; else quote = null;
+      }
+    } else if (quote === '"') {
+      if (c === '\\') i++; else if (c === '"') quote = null;
+    } else if (c === '#' && /\s/.test(before)) {
+      result.comment = i;
+      break;
+    } else if ((c === "'" || c === '"') && VALUE_START.includes(before)) {
+      quote = c;
+    } else if (c === '{' || c === '[') {
+      depth++;
+    } else if (c === '}' || c === ']') {
+      if (--depth < 0) result.unbalanced = true;
+    } else if ((c === '&' || c === '*') && VALUE_START.includes(before) && /\w/.test(line[i + 1] || '')) {
+      result.alias = true;
     }
+  }
+  result.unclosed = quote !== null;
+  if (depth !== 0) result.unbalanced = true;
+  return result;
+}
+
+// Blanks every ${{ ... }} expression in a line, keeping its length, so quotes and hashes inside one are not read as YAML.
+function withoutExpressions(line) {
+  let out = line;
+  for (const e of expressionsIn(line)) out = out.slice(0, e.start) + ' '.repeat(e.end - e.start) + out.slice(e.end);
+  return out;
+}
+
+// Reads the head file once, top to bottom. Returns the 1-based numbers of every line that is part of a run: or script:
+// value, and the segments in which expressions are read. A key that owns a value (a sink key, or any other key with a
+// block scalar) owns every following blank line and every line indented deeper than the key; those lines are never
+// read as YAML, and the key line with its body is one segment, read raw. Every other line is a segment of its own with
+// its YAML comment removed. Anything the reader cannot place with certainty (a quoted scalar that does not close on its
+// line, unbalanced flow brackets, an anchor or alias) makes the whole file one raw segment in which every line is a sink.
+function readStructure(text) {
+  const rows = text.split('\n').map((l) => l.replace(/\r$/, ''));
+  const sink = new Set();
+  const segments = [];
+  let owner = null;
+  let ambiguous = false;
+  rows.forEach((line, index) => {
+    const n = index + 1;
     const indent = line.length - line.trimStart().length;
     if (owner && (line.trim() === '' || indent > owner.keyColumn)) {
+      owner.segment.lines.push(line);
       if (owner.isSink) sink.add(n);
       return;
     }
     owner = null;
-    const m = MAPPING_KEY.exec(line);
+    // Why: YAML forbids tabs in indentation, so a tab-indented line cannot be placed and is treated as a sink line.
+    if (/^ *\t/.test(line)) {
+      sink.add(n);
+      segments.push({ first: n, lines: [line] });
+      return;
+    }
+    const noExpressions = withoutExpressions(line);
+    const scan = scanLine(noExpressions);
+    if (scan.unclosed || scan.unbalanced || scan.alias) ambiguous = true;
+    const stripped = scan.comment === -1 ? line : line.slice(0, scan.comment);
+    const m = MAPPING_KEY.exec(scan.comment === -1 ? noExpressions : noExpressions.slice(0, scan.comment));
     if (m) {
-      const key = m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : m[5];
+      const key = (m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : m[5]).toLowerCase();
       const keyColumn = m[1].length + m[2].length;
-      if (key === 'run' || key === 'script') {
-        sink.add(n);
-        owner = { keyColumn, isSink: true };
+      const isSink = key === 'run' || key === 'script';
+      if (isSink || BLOCK_HEADER.test((m[6] || '').trim())) {
+        const segment = { first: n, lines: [line] };
+        segments.push(segment);
+        owner = { keyColumn, isSink, segment };
+        if (isSink) sink.add(n);
         return;
       }
-      if (BLOCK_HEADER.test((m[6] || '').trim())) owner = { keyColumn, isSink: false };
     }
-    if (FLOW_SINK_KEY.test(line)) sink.add(n);
+    if (FLOW_SINK_KEY.test(noExpressions)) sink.add(n);
+    if (stripped.trim() !== '') segments.push({ first: n, lines: [stripped] });
   });
-  return sink;
+  if (ambiguous) {
+    rows.forEach((_, i) => sink.add(i + 1));
+    return { sink, segments: [{ first: 1, lines: rows }] };
+  }
+  return { sink, segments };
 }
 
 // Reads every dollar-brace-brace expression out of a text that may span several lines. A single-quoted string literal
@@ -152,39 +214,78 @@ function expressionsIn(text) {
   return found;
 }
 
+// The second reading of an expression: from the opening to the next closing pair of braces, ignoring quotes
+// (or to the end of the text). Used together with expressionsIn, so a quote trick cannot hide a token from both.
+function plainExpressionsIn(text) {
+  const found = [];
+  let from = text.indexOf('${{');
+  while (from !== -1) {
+    const close = text.indexOf('}}', from + 3);
+    const end = close === -1 ? text.length : close;
+    found.push({ start: from, body: text.slice(from + 3, end), bodyStart: from + 3 });
+    from = text.indexOf('${{', end);
+  }
+  return found;
+}
+
+// Replaces the inside of each closed single-quoted literal with spaces (newlines kept), so a token in a literal is not read.
+function blankLiterals(body) {
+  let out = '';
+  let i = 0;
+  while (i < body.length) {
+    if (body[i] !== "'") {
+      out += body[i++];
+      continue;
+    }
+    let j = i + 1;
+    while (j < body.length && !(body[j] === "'" && body[j + 1] !== "'")) j += body[j] === "'" ? 2 : 1;
+    if (j >= body.length) {
+      out += body.slice(i);
+      break;
+    }
+    out += "'" + body.slice(i + 1, j).replace(/[^\n]/g, ' ') + "'";
+    i = j + 1;
+  }
+  return out;
+}
+
 const isUntrusted = (code) => UNTRUSTED_INPUTS.test(code) || GITHUB_CONTEXT.test(code);
+const untrustedOffsets = (code) =>
+  [...code.matchAll(/\binputs\b/gi), ...code.matchAll(new RegExp(GITHUB_CONTEXT.source, 'gi'))].map((m) => m.index);
 
 // Per line facts about a workflow text: lines in a run or script value, lines covered by an untrusted expression,
-// and the secrets each line uses (a lower-case name, or '*' for every secret at once).
+// and the secrets each line uses (a lower-case name, or '*' for every secret at once). Both readings of an
+// expression count.
 function analyze(text) {
-  const starts = [0];
-  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
-  const lineOf = (offset) => {
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (starts[mid] <= offset) lo = mid; else hi = mid - 1;
-    }
-    return lo + 1;
-  };
+  const { sink, segments } = readStructure(text);
   const untrusted = new Set();
   const secrets = new Map();
   const use = (n, name) => secrets.set(n, (secrets.get(n) || new Set()).add(name));
-  for (const e of expressionsIn(text)) {
-    const first = lineOf(e.start);
-    const last = lineOf(Math.max(e.start, e.end - 1));
-    if (isUntrusted(e.code)) for (let n = first; n <= last; n++) untrusted.add(n);
-    for (const m of e.code.matchAll(NAMED_SECRET)) {
-      // Why: code holds literals as '', so a bracketed name is found by counting the literals before it.
-      const name = m[1] !== undefined ? m[1] : e.literals[(e.code.slice(0, m.index).match(/''/g) || []).length];
-      if (name !== undefined) use(first, name.toLowerCase());
+  for (const segment of segments) {
+    const body = segment.lines.join('\n');
+    const lineAt = (offset) => segment.first + (body.slice(0, offset).match(/\n/g) || []).length;
+    for (const e of expressionsIn(body)) {
+      const first = lineAt(e.start);
+      const last = lineAt(Math.max(e.start, e.end - 1));
+      if (isUntrusted(e.code)) for (let n = first; n <= last; n++) untrusted.add(n);
+      for (const m of e.code.matchAll(NAMED_SECRET)) {
+        // Why: code holds literals as '', so a bracketed name is found by counting the literals before it.
+        const name = m[1] !== undefined ? m[1] : e.literals[(e.code.slice(0, m.index).match(/''/g) || []).length];
+        if (name !== undefined) use(first, name.toLowerCase());
+      }
+      if (WHOLE_SECRETS.test(e.code.replace(NAMED_SECRET, ''))) use(first, '*');
     }
-    if (WHOLE_SECRETS.test(e.code.replace(NAMED_SECRET, ''))) use(first, '*');
-    WHOLE_SECRETS.lastIndex = 0;
+    for (const e of plainExpressionsIn(body)) {
+      for (const offset of untrustedOffsets(blankLiterals(e.body))) untrusted.add(lineAt(e.bodyStart + offset));
+      for (const m of e.body.matchAll(PLAIN_NAMED_SECRET)) {
+        const name = m[1] !== undefined ? m[1] : m[2];
+        if (name !== undefined) use(lineAt(e.start), name.toLowerCase());
+      }
+      if (PLAIN_WHOLE_SECRETS.test(e.body)) use(lineAt(e.start), '*');
+    }
+    segment.lines.forEach((line, i) => { if (SECRETS_INHERIT.test(line)) use(segment.first + i, '*'); });
   }
-  text.split('\n').forEach((line, i) => { if (SECRETS_INHERIT.test(line)) use(i + 1, '*'); });
-  return { sink: sinkLines(text), untrusted, secrets };
+  return { sink, untrusted, secrets };
 }
 
 function workflowChecks(f, ctx, flag, wholeFile) {

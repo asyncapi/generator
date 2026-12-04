@@ -1,0 +1,93 @@
+{
+  "contexts": [
+    {
+      "name": "agent",
+      "tier": "HIGH",
+      "runsWhere": "maintainer machine when opened in an agent",
+      "patterns": ["AGENTS.md", "CLAUDE.md", "**/AGENTS.md", "**/CLAUDE.md", ".claude/**", ".coderabbit.yaml", ".mcp.json", ".cursor/**", ".github/copilot-instructions.md"],
+      "except": []
+    },
+    {
+      "name": "editor-git",
+      "tier": "HIGH",
+      "runsWhere": "maintainer machine when opened or on git use",
+      "patterns": [".vscode/**", ".idea/**", ".devcontainer/**", ".husky/**", ".gitattributes", ".gitmodules"],
+      "except": []
+    },
+    {
+      "name": "ci",
+      "tier": "HIGH",
+      "runsWhere": "CI with secrets",
+      "patterns": [".github/**", "CODEOWNERS", ".changeset/**", "turbo.json", "**/Dockerfile*", ".sonarcloud.properties"],
+      "except": []
+    },
+    {
+      "name": "install",
+      "tier": "HIGH",
+      "runsWhere": "maintainer machine at install",
+      "patterns": ["**/package.json", "**/package-lock.json", "**/.npmrc", "**/.npmignore"],
+      "except": []
+    },
+    {
+      "name": "sink",
+      "tier": "HIGH",
+      "runsWhere": null,
+      "patterns": [
+        "apps/generator/lib/generator.js",
+        "apps/generator/lib/hooksRegistry.js",
+        "apps/generator/lib/renderer/react.js",
+        "apps/generator/lib/utils.js",
+        "apps/generator/lib/parser.js",
+        "apps/generator/lib/conditionalGeneration.js",
+        "apps/generator/lib/templates/config/loader.js",
+        "apps/generator/lib/templates/config/validator.js",
+        "apps/generator/lib/templates/BakedInTemplatesList.json",
+        "apps/generator/lib/templates/bakedInTemplates.js",
+        "apps/react-sdk/src/transpiler/index.ts",
+        "apps/react-sdk/src/transpiler/transpiler.ts",
+        "apps/react-sdk/src/renderer/template.ts",
+        "apps/hooks/src/index.js",
+        "apps/keeper/src/index.js",
+        "packages/helpers/src/utils.js",
+        "packages/components/src/components/example/SendInvocations.js"
+      ],
+      "except": []
+    },
+    {
+      "name": "maintainer-exec",
+      "tier": "MEDIUM",
+      "runsWhere": "maintainer machine at test",
+      "patterns": ["**/jest.config*.js", "jest.config.base.js", "**/babel.config.*", "**/.babelrc*", ".eslintrc*", "apps/generator/scripts/**", "**/test/**", "**/__tests__/**", "**/*.test.*", "apps/generator/test/test-templates/**"],
+      "except": []
+    },
+    {
+      "name": "ships",
+      "tier": "MEDIUM",
+      "runsWhere": "user machine during generation",
+      "patterns": ["apps/generator/lib/**", "apps/hooks/src/**", "apps/react-sdk/src/**", "apps/keeper/src/**", "packages/helpers/src/**", "packages/components/src/**", "packages/templates/**"],
+      "except": ["packages/templates/**/test/**", "**/__tests__/**", "**/*.test.*", "**/__snapshots__/**", "**/__fixtures__/**"]
+    },
+    {
+      "name": "generated-output",
+      "tier": "MEDIUM",
+      "runsWhere": "inside generated clients",
+      "patterns": ["packages/components/src/**", "packages/templates/**/{template,components}/**", "apps/keeper/src/**"],
+      "except": []
+    },
+    {
+      "name": "opaque",
+      "tier": "MEDIUM",
+      "runsWhere": null,
+      "patterns": ["**/__snapshots__/**", "**/__fixtures__/**", "apps/generator/lib/templates/BakedInTemplatesList.json", "apps/generator/docs/api.md", "apps/generator/docs/api_components.md", "apps/react-sdk/API.md"],
+      "except": []
+    },
+    {
+      "name": "docs",
+      "tier": "LOW",
+      "runsWhere": null,
+      "patterns": ["**/*.md", "apps/generator/docs/**"],
+      "except": []
+    }
+  ],
+  "unknownTier": "MEDIUM"
+}

@@ -10,7 +10,7 @@ const NOT_SHIPPED_IN_TEMPLATES = ['test', 'node_modules', '__transpiled'];
 const MAX_TEXT = 1024 * 1024;
 const MAX_NAMES = 200;
 const SAFE_STEM = /^[A-Za-z0-9_.@-]+$/;
-const CODE_FILE = /.(?:[cm]?[jt]sx?)$/i;
+const CODE_FILE = /[.](?:[cm]?[jt]sx?)$/i;
 const MAX_GLOB = 200;
 
 const isCode = (p) => CODE_FILE.test(p);
@@ -163,7 +163,7 @@ function blastRadius(git, headSha, files, riskMap) {
       if (!scope) scope = filePath.startsWith(TEMPLATES_ROOT) ? TEMPLATES_ROOT.replace(/\/$/, '') : (pkg ? pkg.dir : dirOf(filePath));
       if (SAFE_STEM.test(name)) {
         // POSIX ERE: a relative path ending in the module name, with or without an extension.
-        const pattern = '[\'"]\.{1,2}/([^\'"]*/)?' + name.replace(/\./g, '\.') + '(\.[cm]?[jt]sx?)?[\'"]';
+        const pattern = `['"][.]{1,2}/([^'"]*/)?${name.replace(/[.]/g, '[.]')}([.][cm]?[jt]sx?)?['"]`;
         const pathspec = scope ? ':(literal)' + scope : ':(literal).';
         importerFiles = grepFiles('near:' + scope + ':' + name, [pattern], [pathspec], false, true).filter(isCode);
       }

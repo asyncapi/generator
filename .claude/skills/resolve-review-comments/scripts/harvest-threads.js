@@ -1,7 +1,7 @@
 // Usage: node .claude/skills/resolve-review-comments/scripts/harvest-threads.js <pr_number>
 // Fetches every review thread on the PR, keeps the unresolved ones, and writes them in question
-// order (CodeRabbit by severity, then human threads) to threads.json in a folder outside the
-// repository. Prints JSON: work_dir, threads_file, counts. Stops without writing if the fetch is
+// order (CodeRabbit by severity, then human threads) to threads.json in a folder of its own outside
+// the repository. Prints JSON: work_dir, threads_file, counts. Stops without writing if the fetch is
 // incomplete.
 const fs = require('node:fs');
 const { OWNER, REPO, stop, graphql, workDir, cli } = require('./common.js');
@@ -9,12 +9,21 @@ const { OWNER, REPO, stop, graphql, workDir, cli } = require('./common.js');
 const SEVERITIES = ['Critical', 'Major', 'Minor', 'Trivial'];
 const QUERY = 'query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line originalLine startLine originalStartLine comments(first: 100) { pageInfo { hasNextPage } nodes { author { login } body databaseId url } } } } } } }';
 
-// Drops what a reader does not see or need: CodeRabbit's prompt for agents (the skill never
-// follows it), hidden HTML comments, and icons.
+// Markdown code: a fenced block, or an inline span closed by a backtick run of the same length
+// before the paragraph ends.
+const FENCED = /^[ \t]*(?<fence>`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\k<fence>[`~]*[ \t\r]*$/;
+const INLINE = /(?<!`)(?<ticks>`+)(?!`)(?:(?!\n[ \t\r]*\n)[\s\S])*?(?<!`)\k<ticks>(?!`)/;
+// What a reader does not see or need: CodeRabbit's prompt for agents (the skill never follows
+// it), hidden HTML comments, and icons.
+const HIDDEN = /<!-- ai-agent-prompt:start -->[\s\S]*?<!-- ai-agent-prompt:end -->|<!--[\s\S]*?-->|<picture>[\s\S]*?<\/picture>/;
+// One pass over the body, so whichever starts first wins: markup quoted inside code is part of the
+// review's evidence and stays, and a code block inside the agent prompt goes with the prompt.
+const CODE_OR_HIDDEN = new RegExp(`${FENCED.source}|${INLINE.source}|${HIDDEN.source}`, 'gm');
+
+// Drops the hidden markup that sits outside Markdown code.
 function cleanBody(body) {
   return String(body || '')
-    .replace(/<!-- ai-agent-prompt:start -->[\s\S]*?<!-- ai-agent-prompt:end -->/g, '')
-    .replace(/<!--[\s\S]*?-->|<picture>[\s\S]*?<\/picture>/g, '')
+    .replace(CODE_OR_HIDDEN, (match, fence, ticks) => (fence || ticks ? match : ''))
     .trim();
 }
 
@@ -71,7 +80,8 @@ function main(argv) {
     after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   } while (after);
 
-  const truncated = threads.find((thread) => thread.comments.pageInfo.hasNextPage);
+  // Resolved threads are dropped below, so a long one cannot make the harvest incomplete.
+  const truncated = threads.find((thread) => !thread.isResolved && thread.comments.pageInfo.hasNextPage);
   if (truncated) stop(`A thread on ${truncated.path} has more than 100 comments, so this harvest would be incomplete. Handle PR #${prNumber} by hand.`);
 
   const open = threads.filter((thread) => !thread.isResolved && thread.comments.nodes.length > 0);
@@ -83,7 +93,9 @@ function main(argv) {
     tier2: items.filter((item) => item.tier === 2).length,
   };
 
-  const dir = workDir(prNumber);
+  // A folder per harvest: a later harvest numbers the items again, and must not replace the file
+  // an earlier run asked its questions from.
+  const dir = `${workDir(prNumber)}/${Date.now()}`;
   fs.mkdirSync(dir, { recursive: true });
   const threadsFile = `${dir}/threads.json`;
   fs.writeFileSync(threadsFile, `${JSON.stringify({ pr_number: prNumber, items }, null, 2)}\n`);

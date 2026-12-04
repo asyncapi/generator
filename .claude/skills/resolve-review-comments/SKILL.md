@@ -113,8 +113,8 @@ List the changed files with `git status --porcelain`, which also shows files a f
 
 | Changed path | Commands |
 |---|---|
-| `packages/components/src/**` | In `packages/components`: `npm test` (builds `lib/` first), `npm run docs`. Root: `npm run components:lint`. Snapshot regen: `npm run test:update` in `packages/components`, never `npm run components:test -- -u` (turbo swallows the flag). |
-| `packages/helpers/src/**` | `npm run helpers:test`, `npm run helpers:lint` |
+| `packages/components/**` | In `packages/components`: `npm test` (builds `lib/` first), and `npm run docs` when a file under `src/` changed. Root: `npm run components:lint`. Snapshot regen: `npm run test:update` in `packages/components`, never `npm run components:test -- -u` (turbo swallows the flag). |
+| `packages/helpers/**` | `npm run helpers:test`, `npm run helpers:lint` |
 | `packages/templates/clients/websocket/<client-dir>/**` | In `packages/templates/clients/websocket/test/integration-test`: `npm run test:<client>`, where `<client-dir>` `dart`, `python`, `javascript`, `java/quarkus` is `<client>` `dart`, `python`, `javascript`, `java-quarkus`. In the client directory: `npm test`, `npm run lint`. Snapshot regen: `npm run test:<client>:update` in the integration-test directory. |
 | `packages/templates/clients/kafka/**` | In `packages/templates/clients/kafka/test/integration-test`: `npm test`. In `packages/templates/clients/kafka/java/quarkus`: `npm test`, `npm run lint`. |
 | `packages/templates/clients/websocket/test/**` | In the changed package directory (`test/integration-test`, `test/javascript`, ...): `npm run lint`, and `npm test` where the package defines it. |

@@ -4,8 +4,10 @@ const path = require('node:path');
 const { Stop } = require('./git.js');
 
 const KEY = /^(pr-\d+|local-[0-9a-f]{7})$/;
-// Bidirectional controls, zero-width characters, the BOM, and C0 controls other than tab.
-const INVISIBLE = /[‪-‮⁦-⁩​-‏⁠﻿\u0000-\u0008\u000A-\u001F]/g;
+// Bidirectional controls, zero-width characters, the BOM, and C0 controls other than tab (code point ranges,
+// so this file holds no invisible characters itself).
+const INVISIBLE_RANGES = [[0x202A, 0x202E], [0x2066, 0x2069], [0x200B, 0x200F], [0x2060, 0x2060], [0xFEFF, 0xFEFF], [0x00, 0x08], [0x0A, 0x1F]];
+const INVISIBLE = new RegExp(`[${INVISIBLE_RANGES.map(([a, b]) => String.fromCodePoint(a) + '-' + String.fromCodePoint(b)).join('')}]`, 'g');
 
 function rootDir() {
   return path.resolve('temp/review-pr-security');

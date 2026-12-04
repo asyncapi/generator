@@ -129,20 +129,32 @@ function createGit(cwd) {
     const numstat = parseNumstat(run(['diff', '--numstat', '-z', '-M', ...range]));
     const patch = run(['diff', '-U0', '--no-color', '-M', ...range]);
     const chunks = patch.split(/^diff --git /m).slice(1);
-    if (numstat.length !== raw.length || chunks.length !== raw.length) {
+    // Why: git reports a type change (file to symlink and back) as one raw entry, but its patch holds two sections
+    // for the same path, the old content deleted and the new content added.
+    const expectedChunks = raw.reduce((n, entry) => n + (entry.status === 'T' ? 2 : 1), 0);
+    if (numstat.length !== raw.length || chunks.length !== expectedChunks) {
       throw new Stop('git diff output did not line up; refusing to guess.');
     }
-    return raw.map((entry, i) => ({
-      path: entry.path,
-      oldPath: entry.oldPath,
-      status: entry.status,
-      oldMode: entry.oldMode,
-      newMode: entry.newMode,
-      added: numstat[i].added,
-      deleted: numstat[i].deleted,
-      binary: numstat[i].binary,
-      ...parseChunk(chunks[i])
-    }));
+    let next = 0;
+    return raw.map((entry, i) => {
+      const parsed = parseChunk(chunks[next++]);
+      if (entry.status === 'T') {
+        const second = parseChunk(chunks[next++]);
+        parsed.addedLines.push(...second.addedLines);
+        parsed.removedLines.push(...second.removedLines);
+      }
+      return {
+        path: entry.path,
+        oldPath: entry.oldPath,
+        status: entry.status,
+        oldMode: entry.oldMode,
+        newMode: entry.newMode,
+        added: numstat[i].added,
+        deleted: numstat[i].deleted,
+        binary: numstat[i].binary,
+        ...parsed
+      };
+    });
   }
 
   function show(ref, path) {

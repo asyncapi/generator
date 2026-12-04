@@ -25,7 +25,7 @@
       "name": "install",
       "tier": "HIGH",
       "runsWhere": "maintainer machine at install",
-      "patterns": ["**/package.json", "**/package-lock.json", "**/.npmrc", "**/.npmignore"],
+      "patterns": ["**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/.npmrc", "**/.npmignore"],
       "except": []
     },
     {

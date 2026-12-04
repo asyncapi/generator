@@ -102,7 +102,7 @@ function collectPr(git, number) {
   const order = version.length === 3 ? (version[0] - GH_MIN[0]) || (version[1] - GH_MIN[1]) : -1;
   if (order < 0) throw new Stop('gh 2.48 or newer is required. Update gh.');
   try {
-    gh(['auth', 'status']);
+    gh(['auth', 'status', '--hostname', 'github.com']);
   } catch (error) {
     if (error instanceof Stop) throw new Stop('gh is not authenticated. Run gh auth login.');
     throw error;
@@ -137,7 +137,8 @@ function collectPr(git, number) {
 
 function selfCheck(git, base) {
   const diff = git.run(['diff', '--name-only', '-z', base, '--', ...SELF_CHECK_PATHS]);
-  const untracked = git.run(['ls-files', '--others', '--exclude-standard', '-z', '--', SKILL_DIR]);
+  // Ignored files count too: an agent reads a file in the skill folder whether git ignores it or not.
+  const untracked = git.run(['ls-files', '--others', '-z', '--', ...SELF_CHECK_PATHS]);
   const differing = [...new Set([...lines(diff), ...lines(untracked)])].sort();
   return { ok: differing.length === 0, differing };
 }
@@ -167,10 +168,9 @@ function githubFacts(git, ctx, scan, riskMap, attempt, unavailable) {
   const { pr, number } = ctx;
   const codeowners = git.show(pr.base, 'CODEOWNERS') ?? git.show(pr.base, '.github/CODEOWNERS');
   if (codeowners === null) unavailable.push('CODEOWNERS: not found on the base commit, so no maintainer matching');
-  const maintainers = codeowners === null ? [] : (attempt('CODEOWNERS', () => github.parseCodeowners(codeowners)) || []);
-  const norm = attempt('GitHub facts', () => github.normalizePr(pr.raw, maintainers));
+  const maintainers = codeowners === null ? [] : (attempt('github', 'CODEOWNERS', () => github.parseCodeowners(codeowners)) || []);
+  const norm = attempt('github', 'GitHub facts', () => github.normalizePr(pr.raw, maintainers));
   if (norm === null) {
-    unavailable.push('H2, H3, H4, H5: GitHub facts could not be read');
     return { pr: null, commits: [], reviews: null, standing: null, H2: null, H3: null, H4: null, H5: null };
   }
   unavailable.push(...norm.unavailable.map((u) => `${u}: not read from GitHub`));
@@ -180,10 +180,10 @@ function githubFacts(git, ctx, scan, riskMap, attempt, unavailable) {
     commits: norm.commits,
     reviews: norm.reviews,
     standing: norm.standing,
-    H2: attempt('H2 force-pushes', () => github.inspectForcePushes(git, number, norm.forcePushes, pr.base, pr.fetchUrl, riskMap, scan)),
-    H3: attempt('H3 commits after approval', () => github.commitsAfterApproval(git, pr.head, norm.commits, norm.reviews)),
-    H4: attempt('H4 identity', () => github.identityFacts(norm.pr, norm.commits)),
-    H5: attempt('H5 author standing', () => github.earlierClosed(norm.standing, highPaths))
+    H2: attempt('H2', 'H2 force-pushes', () => github.inspectForcePushes(git, number, norm.forcePushes, pr.base, pr.fetchUrl, riskMap, scan)),
+    H3: attempt('H3', 'H3 commits after approval', () => github.commitsAfterApproval(git, pr.head, norm.commits, norm.reviews)),
+    H4: attempt('H4', 'H4 identity', () => github.identityFacts(norm.pr, norm.commits)),
+    H5: attempt('H5', 'H5 author standing', () => github.earlierClosed(norm.standing, highPaths))
   };
 }
 
@@ -191,12 +191,18 @@ function collect(git, ctx) {
   const { range, pr } = ctx;
   const riskMap = loadRiskMap();
   const unavailable = [];
-  const attempt = (what, fn) => {
+  const failedSteps = [];
+  // A step that throws (other than Stop) is recorded as failed and the run goes on. The facts get a fixed
+  // reason, so they stay byte-identical and free of local paths; the real error goes to stderr.
+  const attempt = (step, what, fn) => {
     try {
       return fn();
     } catch (error) {
       if (error instanceof Stop) throw error;
-      unavailable.push(`${what}: ${truncate(firstLine(error), 160)}`);
+      unavailable.push(`${what}: the step failed`);
+      if (!failedSteps.includes(step)) failedSteps.push(step);
+      process.stderr.write(`${visible(`${what} failed: ${firstLine(error)}`)}
+`);
       return null;
     }
   };
@@ -208,9 +214,9 @@ function collect(git, ctx) {
   const scan = scanRange(git, range.mergeBase, range.head, riskMap, text);
 
   const headDate = git.run(['log', '-1', '--format=%cI', range.head]).trim();
-  const H1 = attempt('H1 transient content', () => transient(git, commits, riskMap, scan));
-  const H6 = attempt('H6 removed code origins', () => removedOrigins(git, range.mergeBase, scan.files, headDate));
-  const H7 = attempt('H7 re-introduction', () => reintroduced(git, range.mergeBase, scan.files, scan.flags));
+  const H1 = attempt('H1', 'H1 transient content', () => transient(git, commits, riskMap, scan));
+  const H6 = attempt('H6', 'H6 removed code origins', () => removedOrigins(git, range.mergeBase, scan.files, headDate));
+  const H7 = attempt('H7', 'H7 re-introduction', () => reintroduced(git, range.mergeBase, scan.files, scan.flags));
 
   let gf;
   if (pr) {
@@ -219,7 +225,7 @@ function collect(git, ctx) {
     unavailable.push(LOCAL_NOTE);
     gf = { pr: null, commits: commits.map(localCommit), reviews: null, standing: null, H2: null, H3: null, H4: null, H5: null };
   }
-  const blast = attempt('blast radius', () => blastRadius(git, range.head, scan.files, riskMap));
+  const blast = attempt('blast', 'blast radius', () => blastRadius(git, range.head, scan.files, riskMap));
 
   const facts = {
     schema: 1,
@@ -238,6 +244,8 @@ function collect(git, ctx) {
     history: { H1, H2: gf.H2, H3: gf.H3, H4: gf.H4, H5: gf.H5, H6, H7 },
     blast,
     unavailable,
+    failedSteps,
+    partial: failedSteps.length > 0,
     depth: null,
     runSafety: null
   };
@@ -256,8 +264,14 @@ function summary(facts, key) {
     depth: facts.depth,
     run_safety: facts.runSafety.verdict,
     flags: count(facts.flags, 'severity', ['block', 'warn', 'info']),
-    files: count(facts.files, 'tier', ['HIGH', 'MEDIUM', 'LOW'])
+    files: count(facts.files, 'tier', ['HIGH', 'MEDIUM', 'LOW']),
+    partial: facts.partial
   };
+}
+
+// An exit 1 or 2 must not leave the facts or report of an earlier run looking current.
+function dropStaleOutput(key) {
+  for (const name of ['facts.json', 'report.md']) fs.rmSync(path.join(workDir(key), name), { force: true });
 }
 
 function main(argv) {
@@ -269,12 +283,17 @@ function main(argv) {
   let pr = null;
   let base;
   let head;
+  let key;
   if (args.mode === 'pr') {
+    key = `pr-${args.number}`;
+    dropStaleOutput(key);
     pr = collectPr(git, args.number);
     ({ base, head } = pr);
   } else {
     base = git.rev(args.base);
     head = git.rev(args.head);
+    key = `local-${head.slice(0, 7)}`;
+    dropStaleOutput(key);
   }
   const mergeBase = git.mergeBase(base, head);
   if (mergeBase === null) throw new Stop('The two commits share no history.');
@@ -286,7 +305,6 @@ function main(argv) {
   }
 
   const facts = collect(git, { range: { base, head, mergeBase }, pr, number: args.number, selfCheck: check });
-  const key = pr ? `pr-${args.number}` : `local-${head.slice(0, 7)}`;
   writeFile(path.join(workDir(key), 'facts.json'), serialize(facts));
   print(summary(facts, key));
   return 0;

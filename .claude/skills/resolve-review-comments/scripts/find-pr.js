@@ -41,7 +41,8 @@ function main(argv) {
   const headRepo = `${pr.headRepositoryOwner.login}/${pr.headRepository.name}`;
 
   // Untracked skills are allowed: a skill that is not merged yet may only exist locally.
-  const dirty = must('git', ['status', '--porcelain']).split('\n').filter((line) => line.trim() && !line.startsWith('?? .claude/skills/'));
+  // --untracked-files is passed because status.showUntrackedFiles=no would hide every untracked file.
+  const dirty = must('git', ['status', '--porcelain', '--untracked-files=all']).split('\n').filter((line) => line.trim() && !line.startsWith('?? .claude/skills/'));
   if (dirty.length > 0) stop(`Working tree is not clean (${dirty.length} changed path(s), first: ${dirty[0].slice(3)}). Commit or stash them first.`);
   if (branch !== pr.headRefName) {
     stop(`On branch \`${branch || '(detached)'}\`, but PR #${pr.number} is on \`${pr.headRefName}\`. Run \`gh pr checkout ${pr.number} -R ${SLUG}\` first.`);

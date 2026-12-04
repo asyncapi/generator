@@ -109,7 +109,7 @@ Only items the user accepted or gave an instruction for, in `id` order.
 
 ## 6. Check locally
 
-List the changed files with `git status --porcelain`, which also shows files a fix created, and apply every matching row. Commands run from the repo root unless a directory is named. Use these scripts, not `npx`. Before any `packages/templates` row, run `npm run build` in `packages/components`: the templates import its `lib/`, which is not committed.
+List the changed files with `git status --porcelain --untracked-files=all`, which also shows files a fix created, and apply every matching row. Commands run from the repo root unless a directory is named. Use these scripts, not `npx`. Before any `packages/templates` row, run `npm run build` in `packages/components`: the templates import its `lib/`, which is not committed.
 
 | Changed path | Commands |
 |---|---|
@@ -120,7 +120,7 @@ List the changed files with `git status --porcelain`, which also shows files a f
 | `packages/templates/clients/websocket/test/**` | In the changed package directory (`test/integration-test`, `test/javascript`, ...): `npm run lint`, and `npm test` where the package defines it. |
 | `apps/generator/lib/generator.js` | `npm run generator:test:unit`, `npm run generator:docs`, `npm run generator:lint` |
 | other `apps/generator/**` | `npm run generator:test:unit`, `npm run generator:lint` |
-| `apps/react-sdk/src/**` | In `apps/react-sdk`: `npm test`, `npm run lint`, `npm run docs` |
+| `apps/react-sdk/**` | In `apps/react-sdk`: `npm test`, `npm run lint`, and `npm run docs` when a file under `src/` changed. |
 | `apps/keeper/**` | `npm run keeper:test`, `npm run keeper:lint` |
 | `apps/hooks/**` | `npm run hooks:test`; in `apps/hooks`: `npm run lint` |
 | `.github/workflows/**` | `actionlint` if installed; otherwise tell the user that CI runs it. |
@@ -132,7 +132,7 @@ List the changed files with `git status --porcelain`, which also shows files a f
 
 1. **Snapshots.** `git diff --stat -- '**/__snapshots__/**'`. Every changed snapshot must be explained by an accepted fix. Unexplained churn is a stop: revert the snapshot and re-check the fix.
 2. **Docs.** The `docs` commands rewrite `apps/generator/docs/api_components.md`, `apps/generator/docs/api.md` and `apps/react-sdk/API.md`. Commit the one that changed.
-3. **Changesets.** Each changed path needs a changeset naming the published package it ships through (AGENTS.md 2.5): `packages/templates/**` and `apps/generator/**` are `@asyncapi/generator`; `packages/components/**` is `@asyncapi/generator-components`; `packages/helpers/**` is `@asyncapi/generator-helpers`; `apps/keeper/**` is `@asyncapi/keeper`; `apps/hooks/**` is `@asyncapi/generator-hooks`; `apps/react-sdk/**` is `@asyncapi/generator-react-sdk`. Other paths need none. A changeset names a package by listing it as a release target in its frontmatter (`"<package>": patch`); a mention in the body does not count. Find candidates with `grep -lE "^[\"']?<package>[\"']?:" .changeset/*.md`, then open each file it lists: the match counts only if that line sits between the two `---` lines. If no file counts, add a `patch` changeset and tell the user. Never name a `packages/templates/*` package in a changeset.
+3. **Changesets.** Each changed path needs a changeset naming the published package it ships through (AGENTS.md 2.5): `packages/templates/**` and `apps/generator/**` are `@asyncapi/generator`; `packages/components/**` is `@asyncapi/generator-components`; `packages/helpers/**` is `@asyncapi/generator-helpers`; `apps/keeper/**` is `@asyncapi/keeper`; `apps/hooks/**` is `@asyncapi/generator-hooks`; `apps/react-sdk/**` is `@asyncapi/generator-react-sdk`. Other paths need none. A changeset names a package by listing it as a release target in its frontmatter (`"<package>": patch`); a mention in the body does not count. Find candidates with `grep -lE "^[\"']?<package>[\"']?:" .changeset/*.md`, then open each file it lists: the match counts only if that line sits between the two `---` lines. If no file counts, add a changeset at the level the change needs and tell the user which one: `patch` for a fix, `minor` or `major` when it adds to or breaks a public API. A change to what `apps/generator/docs/api.md` publishes is never `patch` (AGENTS.md 4.1). Never name a `packages/templates/*` package in a changeset.
 
 ## 7. Commit
 

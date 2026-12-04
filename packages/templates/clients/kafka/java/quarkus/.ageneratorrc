@@ -20,7 +20,7 @@ parameters:
     default: V1
 nonRenderableFiles:
   - .dockerignore
-  - .gitignore
+  - '{.gitignore}'
   - .mvn/**
   - mvnw
   - mvnw.cmd

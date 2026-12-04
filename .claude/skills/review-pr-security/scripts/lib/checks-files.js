@@ -21,7 +21,16 @@ const PLAIN_WHOLE_SECRETS = /(?<!['"])\bsecrets\b(?!\s*[.[])/i;
 const PLAIN_NAMED_SECRET = /(?<!['"])\bsecrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*['"]([^'"]*)['"]\s*\])/gi;
 const MAPPING_KEY = /^([ \t]*)((?:-[ \t]+)*)(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_.-]+))[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
 const BLOCK_HEADER = /^[|>][+\-0-9]*[ \t]*(#.*)?$/;
-const FLOW_SINK_KEY = /[{,]\s*["']?(?:run|script)["']?\s*:/;
+const FLOW_SINK_KEY = /[[{,]\s*["']?(?:run|script)["']?\s*:/i;
+// The shapes a normally read line may take. A key is a plain or quoted name made of these characters only, so no
+// escape, tag, anchor, alias, merge or explicit key can stand in for a run or script key.
+const KEY_LINE = /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|"[A-Za-z0-9_.-]*"|'[A-Za-z0-9_.-]*') *:(?: +(.*))?$/;
+const LIST_MARKER = /^-(?: +|$)/;
+const DOCUMENT_MARKER = /^(?:---|\.\.\.) *$/;
+const SUSPECT_VALUE_START = '!&*?@`%,';
+const BOM = String.fromCodePoint(0xfeff);
+// Why: YAML breaks lines at a lone CR (and YAML 1.1 readers at NEL, LS and PS too); this reader splits only at LF.
+const OTHER_LINE_BREAK = new RegExp(`\\r(?!\\n)|[${String.fromCodePoint(0x85, 0x2028, 0x2029)}]`);
 const SECRETS_INHERIT = /^\s*(-\s+)?["']?secrets["']?:\s*["']?inherit\b/i;
 const SCOPED_TITLE = /^(docs|test)(\(.+\))?!?:/i;
 const SCOPE_CONTEXTS = ['install', 'ci', 'ships', 'agent'];
@@ -84,11 +93,11 @@ function checkMisplaced(f, flag) {
 const VALUE_START = ' \t:[{,-';
 
 // Scans one line of YAML (expressions already blanked). Reports where a comment starts, whether a quoted scalar opens
-// and does not close, whether flow brackets fail to balance, and whether an anchor or alias is used.
+// and does not close, and whether flow brackets fail to balance.
 function scanLine(line) {
   let quote = null;
   let depth = 0;
-  const result = { comment: -1, unclosed: false, unbalanced: false, alias: false };
+  const result = { comment: -1, unclosed: false, unbalanced: false };
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     const before = i === 0 ? ' ' : line[i - 1];
@@ -107,13 +116,83 @@ function scanLine(line) {
       depth++;
     } else if (c === '}' || c === ']') {
       if (--depth < 0) result.unbalanced = true;
-    } else if ((c === '&' || c === '*') && VALUE_START.includes(before) && /\w/.test(line[i + 1] || '')) {
-      result.alias = true;
     }
   }
   result.unclosed = quote !== null;
   if (depth !== 0) result.unbalanced = true;
   return result;
+}
+
+// Index just past the quoted scalar that opens at `start`, or -1 when it does not close on the line.
+function quotedEnd(text, start) {
+  const quote = text[start];
+  for (let i = start + 1; i < text.length; i++) {
+    if (quote === '"' && text[i] === '\\') i++;
+    else if (text[i] === quote) {
+      if (quote === "'" && text[i + 1] === "'") i++; else return i + 1;
+    }
+  }
+  return -1;
+}
+
+// A flow collection that closes on its line, with nothing after it, and no tag, anchor, alias, explicit key or
+// escaped quoted key at the start of any of its items.
+function plainFlow(text) {
+  let depth = 0;
+  let tokenStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === ' ' || c === '\t') continue;
+    if (depth === 0 && i > 0) return false;
+    if (tokenStart && SUSPECT_VALUE_START.includes(c) && c !== ',') return false;
+    if (c === '"' || c === "'") {
+      const end = quotedEnd(text, i);
+      if (end === -1) return false;
+      if (c === '"' && text.slice(i, end).includes('\\') && /^[ \t]*:/.test(text.slice(end))) return false;
+      i = end - 1;
+      tokenStart = false;
+    } else if (c === '{' || c === '[') {
+      depth++;
+      tokenStart = true;
+    } else if (c === '}' || c === ']') {
+      depth--;
+      tokenStart = false;
+    } else if (c === ',' || (c === ':' && /[ \t,\]}]/.test(text[i + 1] || ' '))) {
+      tokenStart = true;
+    } else {
+      tokenStart = false;
+    }
+  }
+  return depth === 0;
+}
+
+// Whether a value (the text after a key or a list marker) has a plain shape the reader can place.
+function plainValue(value) {
+  const v = value.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
+  if (v === '') return true;
+  const c = v[0];
+  if (SUSPECT_VALUE_START.includes(c) || /^[:-](?:[ \t]|$)/.test(v)) return false;
+  if (c === '|' || c === '>') return BLOCK_HEADER.test(v);
+  if (c === '"' || c === "'") return quotedEnd(v, 0) === v.length;
+  if (c === '{' || c === '[') return plainFlow(v);
+  return true;
+}
+
+// The allowlist for a line read as YAML (comment cut, expressions blanked): blank, a document marker, list markers
+// and a key with a plain value, or list markers and a plain value. Any other line cannot be placed with certainty.
+function plainLine(line) {
+  if (line.trim() === '' || DOCUMENT_MARKER.test(line)) return true;
+  let rest = line.replace(/^ +/, '');
+  let markers = 0;
+  for (let m = LIST_MARKER.exec(rest); m && rest !== ''; m = LIST_MARKER.exec(rest)) {
+    rest = rest.slice(m[0].length);
+    markers++;
+  }
+  if (rest === '') return markers > 0;
+  const key = KEY_LINE.exec(rest);
+  if (key) return plainValue(key[1] || '');
+  // A list item that is not a key line must not hold a key either.
+  return markers > 0 && plainValue(rest) && !/:(?:[ \t]|$)/.test(/^[{["']/.test(rest) ? '' : rest);
 }
 
 // Blanks every ${{ ... }} expression in a line, keeping its length, so quotes and hashes inside one are not read as YAML.
@@ -127,14 +206,16 @@ function withoutExpressions(line) {
 // value, and the segments in which expressions are read. A key that owns a value (a sink key, or any other key with a
 // block scalar) owns every following blank line and every line indented deeper than the key; those lines are never
 // read as YAML, and the key line with its body is one segment, read raw. Every other line is a segment of its own with
-// its YAML comment removed. Anything the reader cannot place with certainty (a quoted scalar that does not close on its
-// line, unbalanced flow brackets, an anchor or alias) makes the whole file one raw segment in which every line is a sink.
+// its YAML comment removed. Anything the reader cannot place with certainty (a line break other than LF or CRLF, a
+// normally read line outside the plainLine allowlist, a quoted scalar that does not close on its line, unbalanced flow
+// brackets) makes the file ambiguous: one raw segment in which every line is a sink.
 function readStructure(text) {
-  const rows = text.split('\n').map((l) => l.replace(/\r$/, ''));
+  const source = text.startsWith(BOM) ? text.slice(BOM.length) : text;
+  const rows = source.split('\n').map((l) => l.replace(/\r$/, ''));
   const sink = new Set();
   const segments = [];
   let owner = null;
-  let ambiguous = false;
+  let ambiguous = OTHER_LINE_BREAK.test(source);
   rows.forEach((line, index) => {
     const n = index + 1;
     const indent = line.length - line.trimStart().length;
@@ -152,9 +233,10 @@ function readStructure(text) {
     }
     const noExpressions = withoutExpressions(line);
     const scan = scanLine(noExpressions);
-    if (scan.unclosed || scan.unbalanced || scan.alias) ambiguous = true;
+    const cut = scan.comment === -1 ? noExpressions : noExpressions.slice(0, scan.comment);
+    if (scan.unclosed || scan.unbalanced || !plainLine(cut)) ambiguous = true;
     const stripped = scan.comment === -1 ? line : line.slice(0, scan.comment);
-    const m = MAPPING_KEY.exec(scan.comment === -1 ? noExpressions : noExpressions.slice(0, scan.comment));
+    const m = MAPPING_KEY.exec(cut);
     if (m) {
       const key = (m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : m[5]).toLowerCase();
       const keyColumn = m[1].length + m[2].length;
@@ -172,9 +254,9 @@ function readStructure(text) {
   });
   if (ambiguous) {
     rows.forEach((_, i) => sink.add(i + 1));
-    return { sink, segments: [{ first: 1, lines: rows }] };
+    return { sink, segments: [{ first: 1, lines: rows }], ambiguous };
   }
-  return { sink, segments };
+  return { sink, segments, ambiguous };
 }
 
 // Reads every dollar-brace-brace expression out of a text that may span several lines. A single-quoted string literal
@@ -417,4 +499,4 @@ function checkFiles(ctx) {
   return flags;
 }
 
-module.exports = { checkFiles };
+module.exports = { checkFiles, readStructure };

@@ -9,9 +9,11 @@ const NAME_PATTERN = /^[A-Za-z_$][\w$]*$/;
 const NOT_SHIPPED_IN_TEMPLATES = ['test', 'node_modules', '__transpiled'];
 const MAX_TEXT = 1024 * 1024;
 const MAX_NAMES = 200;
-const MAX_CANDIDATES = 500;
+const SAFE_STEM = /^[A-Za-z0-9_.@-]+$/;
+const CODE_FILE = /.(?:[cm]?[jt]sx?)$/i;
 const MAX_GLOB = 200;
 
+const isCode = (p) => CODE_FILE.test(p);
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 const stem = (p) => baseOf(p).replace(/\.[^.]*$/, '');
@@ -119,9 +121,9 @@ function blastRadius(git, headSha, files, riskMap) {
   }
 
   // Paths of the files at headSha that contain every given fixed string, when `names` is a list they may match any one.
-  function grepFiles(key, patterns, pathspecs, wholeWord) {
+  function grepFiles(key, patterns, pathspecs, wholeWord, regex) {
     return memo(key, () => {
-      const args = ['grep', '-l', '-z', '-F'];
+      const args = ['grep', '-l', '-z', '-I', regex ? '-E' : '-F'];
       if (wholeWord) args.push('-w');
       for (const p of patterns) args.push('-e', p);
       args.push(headSha, '--', ...pathspecs);
@@ -143,13 +145,15 @@ function blastRadius(git, headSha, files, riskMap) {
     const filePath = file.path;
     let importerFiles = [];
     const isShared = SHARED_DIRS.some((d) => filePath.startsWith(d));
-    if (isShared) {
+    if (!isCode(filePath)) {
+      importerFiles = [];
+    } else if (isShared) {
       if (pkg && pkg.name) {
         const text = textAt(filePath);
         const names = text === null ? [] : exportedNames(text);
         if (names.length > 0) {
-          const candidates = new Set(grepFiles(`pkgusers:${pkg.name}`, [pkg.name], SOURCE_GLOBS, false));
-          const named = grepFiles(`names:${filePath}`, names, SOURCE_GLOBS, true);
+          const candidates = new Set(grepFiles('pkgusers:' + pkg.name, [pkg.name], SOURCE_GLOBS, false));
+          const named = grepFiles('names:' + filePath, names, SOURCE_GLOBS, true);
           importerFiles = named.filter((p) => candidates.has(p));
         }
       }
@@ -157,14 +161,11 @@ function blastRadius(git, headSha, files, riskMap) {
       const name = stem(filePath);
       let scope = templateOf(filePath);
       if (!scope) scope = filePath.startsWith(TEMPLATES_ROOT) ? TEMPLATES_ROOT.replace(/\/$/, '') : (pkg ? pkg.dir : dirOf(filePath));
-      if (name) {
-        const spec = scope ? `:(literal)${scope}` : ':(literal).';
-        const candidates = grepFiles(`near:${scope}:${name}`, [name], [spec], false).slice(0, MAX_CANDIDATES);
-        const pattern = new RegExp(`['"]\\.{1,2}/([^'"]*/)?${escapeRegExp(name)}(\\.[cm]?[jt]sx?)?['"]`);
-        importerFiles = candidates.filter((p) => {
-          const text = textAt(p);
-          return text !== null && pattern.test(text);
-        });
+      if (SAFE_STEM.test(name)) {
+        // POSIX ERE: a relative path ending in the module name, with or without an extension.
+        const pattern = '[\'"]\.{1,2}/([^\'"]*/)?' + name.replace(/\./g, '\.') + '(\.[cm]?[jt]sx?)?[\'"]';
+        const pathspec = scope ? ':(literal)' + scope : ':(literal).';
+        importerFiles = grepFiles('near:' + scope + ':' + name, [pattern], [pathspec], false, true).filter(isCode);
       }
     }
     importerFiles = importerFiles.filter((p) => p !== filePath);

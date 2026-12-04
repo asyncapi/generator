@@ -86,7 +86,8 @@ function checkManifests(ctx) {
 
     const oldText = f.status === 'A' ? null : ctx.readBase(before);
     const newText = f.status === 'D' ? null : ctx.readHead(f.path);
-    if (oldText === newText) continue;
+    const unreadable = f.status !== 'D' && newText === null;
+    if (!unreadable && oldText === newText) continue;
     const oldP = parse(oldText);
     const newP = parse(newText);
     const oldV = isObject(oldP.value) ? oldP.value : {};
@@ -94,7 +95,6 @@ function checkManifests(ctx) {
 
     if (isLock) lockChanged = true;
 
-    const unreadable = f.status !== 'D' && newText === null;
     const notObject = newText !== null && newP.valid && !isObject(newP.value);
     if (unreadable || !newP.valid || notObject || (isLock && newText !== null && !isObject(newV.packages))) {
       flag('M0', 'block', f.path, unreadable ? 'unreadable' : !newP.valid ? 'invalid JSON' : notObject ? 'not a JSON object' : 'no "packages" object',

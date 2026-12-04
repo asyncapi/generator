@@ -19,12 +19,14 @@ const NAMED_SECRET = /\bsecrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*''\s*\])/gi;
 // Second reading, over text where quotes are not understood: a secrets word right after a quote is a string, not a use.
 const PLAIN_WHOLE_SECRETS = /(?<!['"])\bsecrets\b(?!\s*[.[])/i;
 const PLAIN_NAMED_SECRET = /(?<!['"])\bsecrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*['"]([^'"]*)['"]\s*\])/gi;
-const MAPPING_KEY = /^([ \t]*)((?:-[ \t]+)*)(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_.-]+))[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/;
 const BLOCK_HEADER = /^[|>][+\-0-9]*[ \t]*(#.*)?$/;
 const FLOW_SINK_KEY = /[[{,]\s*["']?(?:run|script)["']?\s*:/i;
 // The shapes a normally read line may take. A key is a plain or quoted name made of these characters only, so no
 // escape, tag, anchor, alias, merge or explicit key can stand in for a run or script key.
-const KEY_LINE = /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|"[A-Za-z0-9_.-]*"|'[A-Za-z0-9_.-]*') *:(?: +(.*))?$/;
+const KEY_PREFIX = /^([A-Za-z0-9_][A-Za-z0-9_.-]*|"[A-Za-z0-9_.-]*"|'[A-Za-z0-9_.-]*') *:(?= |$)/;
+// Characters a one-line flow collection may hold; anything else (an expression, a comment, an escape, a tag, an
+// anchor, an explicit key) makes the file ambiguous.
+const FLOW_CHARACTERS = /^[A-Za-z0-9 _./@*,:(){}[\]'"-]*$/;
 const LIST_MARKER = /^-(?: +|$)/;
 const DOCUMENT_MARKER = /^(?:---|\.\.\.) *$/;
 const SUSPECT_VALUE_START = '!&*?@`%,';
@@ -90,40 +92,8 @@ function checkMisplaced(f, flag) {
   }
 }
 
-const VALUE_START = ' \t:[{,-';
-
-// Scans one line of YAML (expressions already blanked). Reports where a comment starts, whether a quoted scalar opens
-// and does not close, and whether flow brackets fail to balance.
-function scanLine(line) {
-  let quote = null;
-  let depth = 0;
-  const result = { comment: -1, unclosed: false, unbalanced: false };
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    const before = i === 0 ? ' ' : line[i - 1];
-    if (quote === "'") {
-      if (c === "'") {
-        if (line[i + 1] === "'") i++; else quote = null;
-      }
-    } else if (quote === '"') {
-      if (c === '\\') i++; else if (c === '"') quote = null;
-    } else if (c === '#' && /\s/.test(before)) {
-      result.comment = i;
-      break;
-    } else if ((c === "'" || c === '"') && VALUE_START.includes(before)) {
-      quote = c;
-    } else if (c === '{' || c === '[') {
-      depth++;
-    } else if (c === '}' || c === ']') {
-      if (--depth < 0) result.unbalanced = true;
-    }
-  }
-  result.unclosed = quote !== null;
-  if (depth !== 0) result.unbalanced = true;
-  return result;
-}
-
-// Index just past the quoted scalar that opens at `start`, or -1 when it does not close on the line.
+// Index just past the quoted scalar that opens at `start`, by YAML's rules ('' in single quotes, backslash escapes in
+// double quotes), or -1 when it does not close on the line.
 function quotedEnd(text, start) {
   const quote = text[start];
   for (let i = start + 1; i < text.length; i++) {
@@ -135,80 +105,113 @@ function quotedEnd(text, start) {
   return -1;
 }
 
-// A flow collection that closes on its line, with nothing after it, and no tag, anchor, alias, explicit key or
-// escaped quoted key at the start of any of its items.
+// Where a YAML comment starts in plain text: the first # at the start or after whitespace, or -1.
+function plainComment(text) {
+  const m = /(?:^|[ \t])#/.exec(text);
+  return m ? m.index + m[0].length - 1 : -1;
+}
+
+// Whether a flow collection (comment already cut) is one the reader can place: allowlisted characters only (so no
+// expression, comment, escape, tag, anchor or explicit key), simple quoted tokens, balanced brackets, nothing after the
+// last close, and no alias or other indicator at the start of an item.
 function plainFlow(text) {
+  if (!FLOW_CHARACTERS.test(text)) return false;
   let depth = 0;
   let tokenStart = true;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === ' ' || c === '\t') continue;
+    if (c === ' ') continue;
     if (depth === 0 && i > 0) return false;
-    if (tokenStart && SUSPECT_VALUE_START.includes(c) && c !== ',') return false;
     if (c === '"' || c === "'") {
-      const end = quotedEnd(text, i);
-      if (end === -1) return false;
-      if (c === '"' && text.slice(i, end).includes('\\') && /^[ \t]*:/.test(text.slice(end))) return false;
-      i = end - 1;
+      const close = text.indexOf(c, i + 1);
+      if (!tokenStart || close === -1 || /['"]/.test(text.slice(i + 1, close))) return false;
+      i = close;
       tokenStart = false;
     } else if (c === '{' || c === '[') {
       depth++;
       tokenStart = true;
     } else if (c === '}' || c === ']') {
-      depth--;
+      if (--depth < 0) return false;
       tokenStart = false;
-    } else if (c === ',' || (c === ':' && /[ \t,\]}]/.test(text[i + 1] || ' '))) {
+    } else if (c === ',' || (c === ':' && /[ ,\]}]/.test(text[i + 1] || ' '))) {
       tokenStart = true;
     } else {
+      if (tokenStart && SUSPECT_VALUE_START.includes(c)) return false;
       tokenStart = false;
     }
   }
   return depth === 0;
 }
 
-// Whether a value (the text after a key or a list marker) has a plain shape the reader can place.
-function plainValue(value) {
-  const v = value.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
-  if (v === '') return true;
+// Classifies a value (the raw text after a key or a list marker) by how it starts. Returns whether the reader can place
+// it, and where its YAML comment starts (relative to the value, or -1).
+function readValue(value, listItem) {
+  const lead = value.length - value.replace(/^[ \t]+/, '').length;
+  const v = value.slice(lead);
+  const at = (i) => (i === -1 ? -1 : lead + i);
+  if (v === '' || v[0] === '#') return { ok: true, comment: at(v === '' ? -1 : 0) };
   const c = v[0];
-  if (SUSPECT_VALUE_START.includes(c) || /^[:-](?:[ \t]|$)/.test(v)) return false;
-  if (c === '|' || c === '>') return BLOCK_HEADER.test(v);
-  if (c === '"' || c === "'") return quotedEnd(v, 0) === v.length;
-  if (c === '{' || c === '[') return plainFlow(v);
-  return true;
+  if (SUSPECT_VALUE_START.includes(c) || /^[:-](?:[ \t]|$)/.test(v)) return { ok: false, comment: -1 };
+  if (c === '|' || c === '>') return { ok: BLOCK_HEADER.test(v), comment: -1 };
+  if (c === '"' || c === "'") {
+    const end = quotedEnd(v, 0);
+    const after = end === -1 ? null : v.slice(end);
+    if (after === null || !/^(?:[ \t]*|[ \t]+#.*)$/.test(after)) return { ok: false, comment: -1 };
+    return { ok: true, comment: at(after.includes('#') ? end + after.indexOf('#') : -1) };
+  }
+  if (c === '{' || c === '[') {
+    const comment = plainComment(v);
+    const flow = comment === -1 ? v : v.slice(0, comment);
+    if (comment !== -1 && /['"]/.test(flow)) return { ok: false, comment: -1 };
+    return { ok: plainFlow(flow.replace(/[ \t]+$/, '')), comment: at(comment) };
+  }
+  // Why: quotes inside a plain scalar are ordinary characters in YAML, so only a # after whitespace starts a comment.
+  const comment = plainComment(v);
+  const text = comment === -1 ? v : v.slice(0, comment);
+  // A list item that is not a key line must not hold a key either.
+  return { ok: !(listItem && /:(?:[ \t]|$)/.test(text)), comment: at(comment) };
 }
 
-// The allowlist for a line read as YAML (comment cut, expressions blanked): blank, a document marker, list markers
-// and a key with a plain value, or list markers and a plain value. Any other line cannot be placed with certainty.
-function plainLine(line) {
-  if (line.trim() === '' || DOCUMENT_MARKER.test(line)) return true;
-  let rest = line.replace(/^ +/, '');
+// Classifies one raw line that is not part of a body. The allowlist: blank, a comment, a document marker, list markers
+// and a key with a value, or list markers and a value; the value is read by readValue. Returns whether the line can be
+// placed, where its comment starts (-1 for none), and for a key line the lower-case key, its column and whether its
+// value is a block scalar header.
+function readLine(line) {
+  const indent = line.length - line.replace(/^ +/, '').length;
+  let rest = line.slice(indent);
+  if (rest === '' || DOCUMENT_MARKER.test(line)) return { ok: true, comment: -1 };
+  if (rest[0] === '#') return { ok: true, comment: indent };
+  let column = indent;
   let markers = 0;
   for (let m = LIST_MARKER.exec(rest); m && rest !== ''; m = LIST_MARKER.exec(rest)) {
     rest = rest.slice(m[0].length);
+    column += m[0].length;
     markers++;
   }
-  if (rest === '') return markers > 0;
-  const key = KEY_LINE.exec(rest);
-  if (key) return plainValue(key[1] || '');
-  // A list item that is not a key line must not hold a key either.
-  return markers > 0 && plainValue(rest) && !/:(?:[ \t]|$)/.test(/^[{["']/.test(rest) ? '' : rest);
-}
-
-// Blanks every ${{ ... }} expression in a line, keeping its length, so quotes and hashes inside one are not read as YAML.
-function withoutExpressions(line) {
-  let out = line;
-  for (const e of expressionsIn(line)) out = out.slice(0, e.start) + ' '.repeat(e.end - e.start) + out.slice(e.end);
-  return out;
+  if (rest === '') return { ok: markers > 0, comment: -1 };
+  const key = KEY_PREFIX.exec(rest);
+  if (!key && markers === 0) return { ok: false, comment: -1 };
+  const valueStart = column + (key ? key[0].length : 0);
+  const value = readValue(line.slice(valueStart), !key);
+  const comment = value.comment === -1 ? -1 : valueStart + value.comment;
+  if (!key) return { ok: value.ok, comment };
+  const v = line.slice(valueStart, comment === -1 ? line.length : comment).trim();
+  return {
+    ok: value.ok,
+    comment,
+    key: key[1].replace(/^["']|["']$/g, '').toLowerCase(),
+    keyColumn: column,
+    blockHeader: v !== '' && (v[0] === '|' || v[0] === '>')
+  };
 }
 
 // Reads the head file once, top to bottom. Returns the 1-based numbers of every line that is part of a run: or script:
 // value, and the segments in which expressions are read. A key that owns a value (a sink key, or any other key with a
 // block scalar) owns every following blank line and every line indented deeper than the key; those lines are never
 // read as YAML, and the key line with its body is one segment, read raw. Every other line is a segment of its own with
-// its YAML comment removed. Anything the reader cannot place with certainty (a line break other than LF or CRLF, a
-// normally read line outside the plainLine allowlist, a quoted scalar that does not close on its line, unbalanced flow
-// brackets) makes the file ambiguous: one raw segment in which every line is a sink.
+// its YAML comment (as readLine finds it) removed. Anything the reader cannot place with certainty (a line break other
+// than LF or CRLF, a normally read line that readLine rejects) makes the file ambiguous: one raw segment in which every
+// line is a sink.
 function readStructure(text) {
   const source = text.startsWith(BOM) ? text.slice(BOM.length) : text;
   const rows = source.split('\n').map((l) => l.replace(/\r$/, ''));
@@ -231,25 +234,21 @@ function readStructure(text) {
       segments.push({ first: n, lines: [line] });
       return;
     }
-    const noExpressions = withoutExpressions(line);
-    const scan = scanLine(noExpressions);
-    const cut = scan.comment === -1 ? noExpressions : noExpressions.slice(0, scan.comment);
-    if (scan.unclosed || scan.unbalanced || !plainLine(cut)) ambiguous = true;
-    const stripped = scan.comment === -1 ? line : line.slice(0, scan.comment);
-    const m = MAPPING_KEY.exec(cut);
-    if (m) {
-      const key = (m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : m[5]).toLowerCase();
-      const keyColumn = m[1].length + m[2].length;
-      const isSink = key === 'run' || key === 'script';
-      if (isSink || BLOCK_HEADER.test((m[6] || '').trim())) {
+    const read = readLine(line);
+    if (!read.ok) ambiguous = true;
+    const stripped = read.comment === -1 ? line : line.slice(0, read.comment);
+    if (read.key !== undefined) {
+      const isSink = read.key === 'run' || read.key === 'script';
+      if (isSink || read.blockHeader) {
+        // A sink key line is read raw, comment included: at worst an expression in a comment is flagged.
         const segment = { first: n, lines: [line] };
         segments.push(segment);
-        owner = { keyColumn, isSink, segment };
+        owner = { keyColumn: read.keyColumn, isSink, segment };
         if (isSink) sink.add(n);
         return;
       }
     }
-    if (FLOW_SINK_KEY.test(noExpressions)) sink.add(n);
+    if (FLOW_SINK_KEY.test(line)) sink.add(n);
     if (stripped.trim() !== '') segments.push({ first: n, lines: [stripped] });
   });
   if (ambiguous) {

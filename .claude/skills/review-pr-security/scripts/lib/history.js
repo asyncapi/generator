@@ -14,6 +14,8 @@ const H7_MIN_LENGTH = 20;
 const SUBJECT_MAX = 120;
 const EVIDENCE_MAX = 160;
 const TIER_ORDER = ['HIGH', 'MEDIUM'];
+// Checks that describe the PR as a whole; on one commit they say nothing about transient content.
+const WHOLE_PR = ['M7', 'M21', 'M23'];
 
 const COMMIT_FORMAT = ['%H', '%P', '%an', '%ae', '%cn', '%ce', '%aI', '%cI', '%s', '%B'].join('%x00');
 
@@ -61,7 +63,7 @@ function transient(git, commits, riskMap, finalScan) {
     if (commit.parents.length !== 1) continue;
     const { flags } = scanRange(git, commit.parents[0], commit.sha, riskMap);
     for (const flag of flags) {
-      if ((flag.severity === 'block' || flag.severity === 'warn') && !finalKeys.has(historyKey(flag))) {
+      if ((flag.severity === 'block' || flag.severity === 'warn') && !WHOLE_PR.includes(flag.id) && !finalKeys.has(historyKey(flag))) {
         items.push({
           id: 'H1',
           commit: commit.sha,

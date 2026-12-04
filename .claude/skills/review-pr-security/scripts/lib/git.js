@@ -131,7 +131,8 @@ function createGit(cwd) {
     const raw = parseRaw(run(['diff', '--raw', '-z', '--no-abbrev', '-M', ...range]));
     const numstat = parseNumstat(run(['diff', '--numstat', '-z', '-M', ...range]));
     const patch = run(['diff', '-U0', '--no-color', '-M', ...range]);
-    const chunks = patch.split(/^diff --git /m).slice(1);
+    // Why: split at LF only; a multiline ^ also matches after a CR or a line separator inside file content.
+    const chunks = `\n${patch}`.split('\ndiff --git ').slice(1);
     // Why: git reports a type change (file to symlink and back) as one raw entry, but its patch holds two sections
     // for the same path, the old content deleted and the new content added.
     const expectedChunks = raw.reduce((n, entry) => n + (entry.status === 'T' ? 2 : 1), 0);

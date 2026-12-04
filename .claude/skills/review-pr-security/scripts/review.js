@@ -30,6 +30,9 @@ const USAGE = 'Usage: review.js <PR number | PR URL> | --local <base>..<head> | 
 const firstLine = (error) => String((error && error.message) || error).split('\n')[0];
 const lines = (out) => out.split('\0').filter(Boolean);
 
+// Top-level arrays written one entry per line, so a long PR stays short enough to read in a few parts.
+const COMPACT = ['files', 'commits', 'blast'];
+
 // Every string is made visible again on the way out, so no hidden or bidirectional character reaches a reader.
 // The PR body alone keeps its newlines (normalizePr already kept them), so it stays readable.
 function serialize(value) {
@@ -38,7 +41,15 @@ function serialize(value) {
     if (typeof v !== 'string') return v;
     return visible(v, { keepNewlines: this === prBody && key === 'body' });
   };
-  return `${JSON.stringify(value, replacer, 2)}\n`;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return `${JSON.stringify(value, replacer, 2)}\n`;
+  const fields = Object.keys(value).filter((key) => value[key] !== undefined).map((key) => {
+    const v = value[key];
+    const text = COMPACT.includes(key) && Array.isArray(v) && v.length > 0
+      ? `[\n${v.map((entry) => `    ${JSON.stringify(entry, replacer)}`).join(',\n')}\n  ]`
+      : JSON.stringify(v, replacer, 2).split('\n').join('\n  ');
+    return `  ${JSON.stringify(key)}: ${text}`;
+  });
+  return fields.length === 0 ? '{}\n' : `{\n${fields.join(',\n')}\n}\n`;
 }
 
 function print(value) {
@@ -134,7 +145,7 @@ function collectPr(git, number) {
   const baseSha = raw.graphql.baseRefOid;
   const headSha = raw.graphql.headRefOid;
   if (!SHA.test(String(baseSha)) || !SHA.test(String(headSha))) throw new Stop(`GitHub returned no usable base or head for PR #${number}.`);
-  const fetched = git.run(['fetch', '--no-tags', '--no-recurse-submodules', fetchUrl,
+  const fetched = git.run(['fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', fetchUrl,
     `+refs/pull/${number}/head:refs/pr-security/${number}/head`, `+${baseSha}:refs/pr-security/${number}/base`], { allowFail: true });
   if (fetched === null) throw new Stop(`Could not fetch PR #${number} from ${fetchUrl}.`);
   if (git.rev(`refs/pr-security/${number}/head`) !== headSha) throw new Stop(`PR #${number} changed while it was being read. Run again.`);
@@ -172,9 +183,11 @@ function localCommit(c) {
 // PR mode only: H2 to H5 and the PR, commit, review and standing facts.
 function githubFacts(git, ctx, scan, riskMap, attempt, unavailable) {
   const { pr, number } = ctx;
-  const codeowners = git.show(pr.base, 'CODEOWNERS') ?? git.show(pr.base, '.github/CODEOWNERS');
-  if (codeowners === null) unavailable.push('CODEOWNERS: not found on the base commit, so no maintainer matching');
-  const maintainers = codeowners === null ? [] : (attempt('github', 'CODEOWNERS', () => github.parseCodeowners(codeowners)) || []);
+  const maintainers = attempt('codeowners', 'CODEOWNERS', () => {
+    const codeowners = git.show(pr.base, 'CODEOWNERS') ?? git.show(pr.base, '.github/CODEOWNERS');
+    if (codeowners === null) unavailable.push('CODEOWNERS: not found on the base commit, so no maintainer matching');
+    return codeowners === null ? [] : github.parseCodeowners(codeowners);
+  }) || [];
   const norm = attempt('github', 'GitHub facts', () => github.normalizePr(pr.raw, maintainers));
   if (norm === null) {
     return { pr: null, commits: [], reviews: null, standing: null, H2: null, H3: null, H4: null, H5: null };
@@ -185,7 +198,7 @@ function githubFacts(git, ctx, scan, riskMap, attempt, unavailable) {
     pr: norm.pr,
     commits: norm.commits,
     reviews: norm.reviews,
-    standing: norm.standing,
+    standing: github.standingFacts(norm.standing, highPaths),
     H2: attempt('H2', 'H2 force-pushes', () => github.inspectForcePushes(git, number, norm.forcePushes, pr.base, pr.fetchUrl, riskMap, scan)),
     H3: attempt('H3', 'H3 commits after approval', () => github.commitsAfterApproval(git, pr.head, norm.commits, norm.reviews)),
     H4: attempt('H4', 'H4 identity', () => github.identityFacts(norm.pr, norm.commits)),

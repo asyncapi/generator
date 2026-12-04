@@ -300,10 +300,12 @@ function inspectForcePushes(git, number, forcePushes, baseSha, fetchUrl, riskMap
     const old = blob(before, p);
     return old !== null && old === blob(baseSha, p);
   };
-  return forcePushes.map(({ k, at, before }) => {
-    const none = { k, at, inspectable: false, flags: [] };
+  const sha7 = (s) => (typeof s === 'string' && SHA_PATTERN.test(s) ? s.slice(0, 7) : null);
+  return forcePushes.map(({ k, at, actor, before, after }) => {
+    const head = { k, at, actor: str(actor, 100), before: sha7(before), after: sha7(after) };
+    const none = { ...head, inspectable: false, flags: [] };
     if (typeof before !== 'string' || !SHA_PATTERN.test(before)) return none;
-    const fetched = git.run(['fetch', '--no-tags', '--no-recurse-submodules', fetchUrl, `+${before}:refs/pr-security/${number}/fp-${k}`], { allowFail: true });
+    const fetched = git.run(['fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', fetchUrl, `+${before}:refs/pr-security/${number}/fp-${k}`], { allowFail: true });
     if (fetched === null) return none;
     const mergeBase = git.mergeBase(baseSha, before);
     if (mergeBase === null) return none;
@@ -311,8 +313,20 @@ function inspectForcePushes(git, number, forcePushes, baseSha, fetchUrl, riskMap
       .filter((f) => !final.has(historyKey(f)))
       .filter((f) => f.file === null || !sameAsBase(before, f.file))
       .map((f) => ({ ...f, source: `force-push:${k}` }));
-    return { k, at, inspectable: true, flags };
+    return { ...head, inspectable: true, flags };
   });
+}
+
+/**
+ * The standing facts as written to facts.json: each earlier closed PR keeps only its file names on the HIGH paths.
+ * @param {(object|null)} standing From normalizePr.
+ * @param {string[]} highPaths
+ * @returns {(object|null)}
+ */
+function standingFacts(standing, highPaths) {
+  if (!standing) return standing;
+  const high = new Set(highPaths);
+  return { ...standing, closedUnmerged: standing.closedUnmerged.map((c) => ({ ...c, files: c.files.filter((f) => high.has(f)) })) };
 }
 
 /**
@@ -327,4 +341,4 @@ function earlierClosed(standing, highPaths) {
     .filter((c) => c.paths.length > 0);
 }
 
-module.exports = { fetchPr, authorStanding, parseCodeowners, normalizePr, commitsAfterApproval, identityFacts, inspectForcePushes, earlierClosed };
+module.exports = { fetchPr, authorStanding, parseCodeowners, normalizePr, commitsAfterApproval, identityFacts, inspectForcePushes, earlierClosed, standingFacts };

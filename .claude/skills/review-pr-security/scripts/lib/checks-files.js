@@ -10,7 +10,9 @@ const PRIVILEGED_TRIGGER = /\b(pull_request_target|workflow_run|issue_comment)\b
 const PR_HEAD_REFERENCE = /github\.event\.(?:pull_request\.head|workflow_run\.head)|github\.event\.pull_request\.merge_commit_sha|github\.head_ref\b|refs\/pull\//;
 const WRITE_ALL = /^\s*(-\s+)?["']?permissions["']?:\s*["']?write-all\b/;
 const WRITE_SCOPE = /^\s*(-\s+)?["']?[\w-]+["']?:\s*["']?write["']?\s*(#.*)?$/;
-const WRITE_INLINE = /\bpermissions["']?:\s*\{[^}]*:\s*["']?write\b/;
+const PERMISSIONS_KEY = /^\s*(-\s+)?["']?permissions["']?:/;
+const READ_SCOPE = /^\s*(-\s+)?["']?[\w-]+["']?:\s*["']?(read|none)["']?\s*(#.*)?$/;
+const WRITE_INLINE =/\bpermissions["']?:\s*\{[^}]*:\s*["']?write\b/;
 const UNTRUSTED_INPUTS = /\binputs\b/i;
 // The github context is untrusted as a whole; only named members other than event and head_ref are safe to read.
 const GITHUB_CONTEXT = /\bgithub\b(?!\s*\.\s*(?!event\b|head_ref\b)[A-Za-z_]\w*)/i;
@@ -456,6 +458,23 @@ function workflowChecks(f, ctx, flag, wholeFile) {
       reasons.push('a workflow with a privileged trigger reads the pull request head, which is code the author controls');
     }
     if (reasons.length) flag('M18', 'block', f.path, text.trim(), reasons[0], line.line);
+  }
+
+  // Why: without a permissions restriction a workflow falls back to the repository's default token, which may write.
+  // A deleted workflow no longer runs, and a file moved in from elsewhere has no workflow lines to remove.
+  if (wholeFile || f.status === 'D') return;
+  const movedLines = new Set((f.addedLines || []).map((a) => a.text.trim()));
+  const baseLines = baseText === null ? null : baseText.split('\n');
+  const baseFacts = baseText === null ? null : analyze(baseText);
+  for (const line of f.removedLines || []) {
+    const text = line.text;
+    if (movedLines.has(text.trim())) continue;
+    const known = baseLines !== null && baseLines[line.line - 1] !== undefined
+      && baseLines[line.line - 1].replace(/\r$/, '') === text.replace(/\r$/, '');
+    const { structural } = ruleTexts(known ? baseFacts : analyze(text), known ? line.line : 1, text);
+    if (structural === null) continue;
+    const restriction = (PERMISSIONS_KEY.test(structural) && !/write/i.test(structural)) || READ_SCOPE.test(structural);
+    if (restriction) flag('M18', 'block', f.path, text.trim(), 'A permission restriction was removed from this workflow.', line.line);
   }
 }
 

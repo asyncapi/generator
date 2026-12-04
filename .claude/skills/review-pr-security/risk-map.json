@@ -4,7 +4,7 @@
       "name": "agent",
       "tier": "HIGH",
       "runsWhere": "maintainer machine when opened in an agent",
-      "patterns": ["AGENTS.md", "CLAUDE.md", "**/AGENTS.md", "**/CLAUDE.md", ".claude/**", ".coderabbit.yaml", ".mcp.json", ".cursor/**", ".github/copilot-instructions.md"],
+      "patterns": ["AGENTS.md", "CLAUDE.md", "**/AGENTS.md", "**/CLAUDE.md", ".claude/**", ".coderabbit.yaml", ".mcp.json", ".cursor/**", ".github/copilot-instructions.md", ".cursorrules", "GEMINI.md", "**/GEMINI.md", ".gemini/**", ".codex/**", ".github/instructions/**", ".github/prompts/**"],
       "except": []
     },
     {

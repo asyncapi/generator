@@ -18,7 +18,9 @@ function flagKey(flag) {
 }
 
 // Flags whose evidence names a file status ("(added)", "(changed)") or a count rather than the content.
-const STATUS_ONLY = ['M0', 'M7', 'M10', 'M21', 'M23'];
+const STATUS_ONLY = ['M0', 'M7', 'M9', 'M10', 'M21', 'M23'];
+// M8 on an .npmignore carries a status word; M8 on a package.json field carries the field's values, which is content.
+const statusOnly = (flag) => STATUS_ONLY.includes(flag.id) || (flag.id === 'M8' && String(flag.evidence).startsWith('.npmignore '));
 
 /**
  * Identity of a flag when a per-commit or force-push scan is compared with the final scan: a status-only flag
@@ -27,7 +29,7 @@ const STATUS_ONLY = ['M0', 'M7', 'M10', 'M21', 'M23'];
  * @returns {string}
  */
 function historyKey(flag) {
-  return STATUS_ONLY.includes(flag.id) ? `${flag.id}|${flag.file}` : flagKey(flag);
+  return statusOnly(flag) ?`${flag.id}|${flag.file}` : flagKey(flag);
 }
 
 const idNumber =(id) => Number(String(id).replace(/\D/g, ''));

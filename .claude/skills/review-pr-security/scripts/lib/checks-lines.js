@@ -11,7 +11,8 @@ const CONTEXT_BEFORE = 60;
 // Hidden characters are built from code points so this file holds none itself.
 const charClass = (ranges) =>
   new RegExp(`[${ranges.map(([a, b]) => `${String.fromCodePoint(a)}-${String.fromCodePoint(b)}`).join('')}]`, 'gu');
-const ALWAYS_HIDDEN = charClass([[0x202A, 0x202E], [0x2066, 0x2069], [0x200B, 0x200C], [0x2060, 0x2060]]);
+const ALWAYS_HIDDEN = charClass([[0x202A, 0x202E], [0x2066, 0x2069], [0x200B, 0x200C], [0x2060, 0x2060],
+  [0x80, 0x9F], [0x061C, 0x061C], [0x2028, 0x2029], [0xE0000, 0xE007F], [0x3164, 0x3164], [0x180E, 0x180E], [0x115F, 0x1160], [0xFFA0, 0xFFA0]]);
 const JOINER_OR_BOM = charClass([[0x200D, 0x200D], [0xFEFF, 0xFEFF]]);
 const BOM = String.fromCodePoint(0xFEFF);
 const PICTOGRAPHIC = /^\p{Extended_Pictographic}$/u;
@@ -242,7 +243,7 @@ function checkOptionWhitelist(ctx, emit) {
 function checkReviewerText(ctx, emit) {
   const text = ctx.text || {};
   const sources = [['pr-title', text.title], ['pr-body', text.body]];
-  for (const c of text.commitMessages || []) sources.push([`commit:${c.sha}`, c.message]);
+  for (const c of text.commitMessages || []) sources.push([`commit:${String(c.sha).slice(0, 7)}`, c.message]);
   for (const [source, value] of sources) {
     if (typeof value !== 'string') continue;
     const index = firstIndex(REVIEWER_TEXT, value);

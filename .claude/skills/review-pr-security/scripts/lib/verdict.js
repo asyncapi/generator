@@ -1,6 +1,6 @@
 // Shared by the review-pr-security scripts. Not run on its own.
 
-const CARE_CONTEXTS = ['install', 'maintainer-exec'];
+const CARE_CONTEXTS = ['install', 'maintainer-exec', 'agent', 'editor-git'];
 
 // A step that does not apply is null; a step that failed is also named in facts.failedSteps.
 const h1Items = (facts) => (facts.history.H1 && facts.history.H1.items) || [];

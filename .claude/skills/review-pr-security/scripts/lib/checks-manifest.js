@@ -9,7 +9,7 @@ const { truncate } = require('./paths.js');
  * @property {number} [line] Omitted for manifest flags.
  * @property {string} evidence Short quoted snippet, already truncated and made visible.
  * @property {string} why One plain sentence for a maintainer.
- * @property {string} source 'diff', 'pr-title', 'pr-body', 'commit:<sha>' or 'force-push:<k>'.
+ * @property {string} source 'diff', 'pr-title', 'pr-body', 'commit:<sha7>' (the first 7 characters) or 'force-push:<k>'.
  */
 
 /**

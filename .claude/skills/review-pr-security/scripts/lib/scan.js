@@ -3,6 +3,7 @@ const { classify } = require('./classify.js');
 const { checkManifests } = require('./checks-manifest.js');
 const { checkLines } = require('./checks-lines.js');
 const { checkFiles } = require('./checks-files.js');
+const { truncate } = require('./paths.js');
 
 const SEVERITY_RANK = { block: 0, warn: 1, info: 2 };
 const RAISED_TIER = { block: 'HIGH', warn: 'MEDIUM' };
@@ -30,6 +31,31 @@ function compareFlags(a, b) {
 }
 
 /**
+ * Runs each check module on its own, so one that throws costs only its own results.
+ * @param {object} ctx
+ * @param {[string, function][]} modules Name and function pairs.
+ * @returns {import('./checks-manifest.js').Flag[]}
+ */
+function runChecks(ctx, modules) {
+  const flags = [];
+  for (const [name, fn] of modules) {
+    try {
+      flags.push(...fn(ctx));
+    } catch (error) {
+      flags.push({
+        id: 'M0',
+        severity: 'block',
+        file: null,
+        evidence: truncate(String(error && error.message).split('\n')[0], 160),
+        why: `The ${name} checks failed to run, so their results are missing.`,
+        source: 'diff'
+      });
+    }
+  }
+  return flags;
+}
+
+/**
  * Classifies every file changed between two commits and runs all checks over them.
  * @param {object} git Git runner from createGit.
  * @param {string} baseSha
@@ -49,7 +75,7 @@ function scanRange(git, baseSha, headSha, riskMap, text = EMPTY_TEXT) {
     seenOnBase: (needle) => git.run(['grep', '-q', '-F', '-e', needle, baseSha, '--'], { allowFail: true }) !== null,
     text
   };
-  const flags = [...checkManifests(ctx), ...checkLines(ctx), ...checkFiles(ctx)].sort(compareFlags);
+  const flags = runChecks(ctx, [['manifest', checkManifests], ['line', checkLines], ['file', checkFiles]]).sort(compareFlags);
 
   const raised = new Map();
   for (const flag of flags) {
@@ -62,4 +88,4 @@ function scanRange(git, baseSha, headSha, riskMap, text = EMPTY_TEXT) {
   };
 }
 
-module.exports = { scanRange, flagKey };
+module.exports = { scanRange, flagKey, runChecks };

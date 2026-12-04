@@ -57,16 +57,16 @@ function blastRadius(git, headSha, files, riskMap) {
     return text === null ? null : { json: parseJson(text) };
   });
 
-  // The nearest ancestor package.json. One that cannot be read as an object stops the search.
+  // The nearest ancestor package.json that parses, has a name and is not private: npm packs nested
+  // folders with the enclosing package, so an unusable or private manifest on the way up is skipped.
   function packageDirOf(filePath) {
     return memo(`pkgdir:${dirOf(filePath)}`, () => {
       let dir = dirOf(filePath);
       for (;;) {
         const manifest = manifestAt(dir);
-        if (manifest) {
-          const json = manifest.json;
-          const name = json && typeof json.name === 'string' && json.name.length > 0 && json.name.length <= 214 && !/[\u0000-\u001f]/.test(json.name) ? json.name : null;
-          return { dir, json, name: json && json.private !== true ? name : null };
+        const json = manifest && manifest.json;
+        if (json && json.private !== true && typeof json.name === 'string' && json.name.length > 0 && json.name.length <= 214 && ![...json.name].some((c) => c.charCodeAt(0) < 32)) {
+          return { dir, json, name: json.name };
         }
         if (dir === '') return null;
         dir = dirOf(dir);
@@ -91,7 +91,12 @@ function blastRadius(git, headSha, files, riskMap) {
     });
   }
 
-  const stripEntry = (entry) => entry.replace(/^\.?\//, '').replace(/\/(\*\*)?$/, '');
+  const stripEntry = (entry) => entry.replace(/^\.?\//, '').replace(/(?:\/\*\*)?(?:\/\*)?\/?$/, '');
+
+  function entryPaths(json) {
+    const bin = json.bin && typeof json.bin === 'object' ? Object.values(json.bin) : [json.bin];
+    return [json.main, ...bin].filter((e) => typeof e === 'string' && e.length > 0).map((e) => e.replace(/^\.?\//, ''));
+  }
 
   function tarballState(filePath, pkg) {
     if (filePath.startsWith(TEMPLATES_ROOT)) {
@@ -100,6 +105,7 @@ function blastRadius(git, headSha, files, riskMap) {
     }
     if (!pkg || !pkg.json || !pkg.name) return 'no';
     const rel = pkg.dir ? filePath.slice(pkg.dir.length + 1) : filePath;
+    if (entryPaths(pkg.json).includes(rel)) return 'yes';
     let files = pkg.json.files;
     if (typeof files === 'string') files = [files];
     if (Array.isArray(files)) {
@@ -192,7 +198,7 @@ function blastRadius(git, headSha, files, riskMap) {
       file: file.path,
       package: packageName || null,
       inTarball: packageName ? inTarball : 'no',
-      runsWhere: riskMap.contexts.filter((c) => file.contexts.includes(c.name) && c.runsWhere).map((c) => c.runsWhere),
+      runsWhere: [...new Set(riskMap.contexts.filter((c) => file.contexts.includes(c.name) && c.runsWhere).map((c) => c.runsWhere))],
       importers,
       reach: reachOf(file, packageName ? inTarball : 'no', importers),
       testsChanged: testsChanged(file)

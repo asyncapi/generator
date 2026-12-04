@@ -5,6 +5,7 @@ const ALLOWED = ['diff', 'show', 'cat-file', 'log', 'blame', 'rev-parse', 'rev-l
 const DRIVER_FREE = ['diff', 'show', 'log'];
 const MAX_BUFFER = 256 * 1024 * 1024;
 const LINE_CAP = 2000;
+const ABSENT = /^0+$/;
 
 class Stop extends Error {
   constructor(message) {
@@ -51,7 +52,9 @@ function parseRaw(out) {
   for (let i = 0; i < tokens.length && tokens[i] !== '';) {
     const meta = tokens[i++].split(' ');
     const status = meta[4][0];
-    const entry = { status, oldMode: mode(meta[0].slice(1)), newMode: mode(meta[1]), oldPath: null };
+    // A side the file is absent from has an all-zero id.
+    const blob = (id) => (ABSENT.test(id) ? null : id);
+    const entry = { status, oldMode: mode(meta[0].slice(1)), newMode: mode(meta[1]), oldBlob: blob(meta[2]), newBlob: blob(meta[3]), oldPath: null };
     if (status === 'R' || status === 'C') {
       entry.oldPath = tokens[i++];
     }
@@ -149,6 +152,8 @@ function createGit(cwd) {
         status: entry.status,
         oldMode: entry.oldMode,
         newMode: entry.newMode,
+        oldBlob: entry.oldBlob,
+        newBlob: entry.newBlob,
         added: numstat[i].added,
         deleted: numstat[i].deleted,
         binary: numstat[i].binary,

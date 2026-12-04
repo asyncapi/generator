@@ -242,7 +242,7 @@ function collect(git, ctx) {
     reviews: gf.reviews,
     standing: gf.standing,
     files: scan.files.map((f) => ({
-      path: f.path, oldPath: f.oldPath, status: f.status, oldMode: f.oldMode, newMode: f.newMode,
+      path: f.path, oldPath: f.oldPath, status: f.status, oldMode: f.oldMode, newMode: f.newMode, baseBlob: f.oldBlob, headBlob: f.newBlob,
       added: f.added, deleted: f.deleted, binary: f.binary, contexts: f.contexts, tier: f.tier
     })),
     flags: scan.flags,

@@ -38,6 +38,8 @@ const SCOPED_TITLE = /^(docs|test)(\(.+\))?!?:/i;
 const SCOPE_CONTEXTS = ['install', 'ci', 'ships', 'agent'];
 const TEMPLATE_LIST = 'apps/generator/lib/templates/BakedInTemplatesList.json';
 const HOOKS_KEY = /^\s*"?hooks"?\s*:/;
+// Characters a file name may hold and still be typed into a shell without quoting tricks.
+const SHELL_UNSAFE = /[^A-Za-z0-9._/@+,=~ -]/;
 const MAX_FILES = 100;
 const MAX_LINES = 5000;
 
@@ -77,6 +79,15 @@ function checkAgentAndModes(f, flag) {
   } else if (f.newMode === EXECUTABLE && f.oldMode !== EXECUTABLE) {
     flag('M11', 'warn', f.path, `mode ${f.oldMode} -> ${f.newMode}`, 'this file gained the executable bit');
   }
+}
+
+const unsafeName = (p) => typeof p === 'string' && (SHELL_UNSAFE.test(p) || p.split('/').some((s) => s.startsWith('-')));
+
+function checkName(f, flag) {
+  const unsafe = [f.oldPath, f.path].filter(unsafeName);
+  if (unsafe.length === 0) return;
+  flag('M24', 'block', f.path, unsafe.join(' -> '),
+    'This file name contains characters that are unsafe to type into a shell; read the file by its blob id only.');
 }
 
 function checkMisplaced(f, flag) {
@@ -492,7 +503,7 @@ function templateListChecks(f, ctx, flag) {
 }
 
 /**
- * Runs the per-file and workflow checks (M10, M11, M17, M18, M21, M22, M23) over the changed files and the PR title.
+ * Runs the per-file and workflow checks (M10, M11, M17, M18, M21, M22, M23, M24) over the changed files and the PR title.
  * @param {import('./checks-manifest.js').ScanContext} ctx
  * @returns {import('./checks-manifest.js').Flag[]}
  */
@@ -508,6 +519,7 @@ function checkFiles(ctx) {
 
   for (const f of files) {
     checkAgentAndModes(f, flag);
+    checkName(f, flag);
     checkMisplaced(f, flag);
     if (WORKFLOW_FILE.test(f.path)) {
       // Why: a file renamed or copied into the workflow folder is in effect a new workflow, but its lines are not diff additions.

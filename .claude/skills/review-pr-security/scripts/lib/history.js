@@ -1,4 +1,5 @@
 // Shared by the review-pr-security scripts. Not run on its own.
+const { Stop } = require('./git.js');
 const { scanRange, flagKey } = require('./scan.js');
 const { truncate } = require('./paths.js');
 
@@ -111,12 +112,15 @@ function parseBlame(out, info, counts) {
  * @param {string} mergeBase
  * @param {object[]} files Classified files of the PR.
  * @param {string} headCommittedAt ISO date of the head commit; "recent" is measured from it.
- * @returns {{items: object[], cap: number, minLength: number, skipped: number}}
+ * @returns {{items: object[], cap: number, minLength: number, skipped: number, failed: {file: string, reason: string}[]}}
+ * @throws {Stop} When headCommittedAt is not a readable date.
  */
 function removedOrigins(git, mergeBase, files, headCommittedAt) {
   const headTime = Date.parse(headCommittedAt);
+  if (!Number.isFinite(headTime)) throw new Stop('The head commit has no readable date.');
   const recentFrom = headTime - H6_RECENT_DAYS * 24 * 60 * 60 * 1000;
   const items = [];
+  const failed = [];
   let budget = H6_CAP;
   let skipped = 0;
 
@@ -133,13 +137,26 @@ function removedOrigins(git, mergeBase, files, headCommittedAt) {
     const info = new Map();
     const counts = new Map();
     const ranges = toRanges(taken);
-    for (let i = 0; i < ranges.length; i += H6_RANGES_PER_BLAME) {
+    const blamePath = file.oldPath || file.path;
+    // Why: blame fails for a path the merge base lacks or a range past its end; that is no information, not a crash.
+    const blame = (group) => {
       const args = ['blame', '--porcelain'];
-      for (const [a, b] of ranges.slice(i, i + H6_RANGES_PER_BLAME)) args.push('-L', `${a},${b}`);
-      // Why: blame fails for a path the merge base lacks or a range past its end; that means no information, not a crash.
-      const out = git.run([...args, mergeBase, '--', file.oldPath || file.path], { allowFail: true });
+      for (const [a, b] of group) args.push('-L', `${a},${b}`);
+      const out = git.run([...args, mergeBase, '--', blamePath], { allowFail: true });
       if (out !== null) parseBlame(out, info, counts);
+      return out !== null;
+    };
+    let blameFailed = false;
+    for (let i = 0; i < ranges.length; i += H6_RANGES_PER_BLAME) {
+      const group = ranges.slice(i, i + H6_RANGES_PER_BLAME);
+      // One bad range must not hide the rest of its batch, so a failed batch is retried range by range.
+      if (!blame(group)) {
+        for (const range of group) {
+          if (!blame([range])) blameFailed = true;
+        }
+      }
     }
+    if (blameFailed) failed.push({ file: file.path, reason: 'blame failed' });
     for (const [sha, count] of counts) {
       const { subject = '', time } = info.get(sha);
       const bySubject = FIX_PATTERN.test(subject);
@@ -156,7 +173,7 @@ function removedOrigins(git, mergeBase, files, headCommittedAt) {
       });
     }
   }
-  return { items, cap: H6_CAP, minLength: H6_MIN_LENGTH, skipped };
+  return { items, cap: H6_CAP, minLength: H6_MIN_LENGTH, skipped, failed };
 }
 
 /**
@@ -165,7 +182,7 @@ function removedOrigins(git, mergeBase, files, headCommittedAt) {
  * @param {string} mergeBase
  * @param {object[]} files Classified files of the PR.
  * @param {object[]} flags Flags of the PR scan; flagged lines are looked at first.
- * @returns {{items: object[], cap: number, minLength: number, skipped: number}}
+ * @returns {{items: object[], cap: number, minLength: number, skipped: number, failed: {file: string, reason: string}[]}}
  */
 function reintroduced(git, mergeBase, files, flags) {
   const flagged = new Set(flags.filter((f) => f.line !== undefined).map((f) => `${f.file}|${f.line}`));
@@ -183,6 +200,7 @@ function reintroduced(git, mergeBase, files, flags) {
 
   const baseText = new Map();
   const items = [];
+  const failed = [];
   for (const c of taken) {
     const basePath = c.file.oldPath || c.file.path;
     if (!baseText.has(basePath)) baseText.set(basePath, git.show(mergeBase, basePath));
@@ -190,7 +208,11 @@ function reintroduced(git, mergeBase, files, flags) {
     if (before !== null && before.includes(c.text)) continue;
     // Why: the pickaxe string is PR text; it is one argv element and git may still reject it, which means no information.
     const out = git.run(['log', `-S${c.text}`, '--format=%H%x00%cI%x00%s', mergeBase, '--', basePath], { allowFail: true });
-    const first = out === null ? '' : out.split('\n').find(Boolean);
+    if (out === null) {
+      if (!failed.some((f) => f.file === c.file.path)) failed.push({ file: c.file.path, reason: 'history search failed' });
+      continue;
+    }
+    const first = out.split('\n').find(Boolean);
     if (!first) continue;
     const [commit, date, ...subjectParts] = first.split('\0');
     const subject = subjectParts.join('\0');
@@ -203,7 +225,7 @@ function reintroduced(git, mergeBase, files, flags) {
       removedBy: { commit, subject: truncate(subject, SUBJECT_MAX), date }
     });
   }
-  return { items, cap: H7_CAP, minLength: H7_MIN_LENGTH, skipped: candidates.length - taken.length };
+  return { items, cap: H7_CAP, minLength: H7_MIN_LENGTH, skipped: candidates.length - taken.length, failed };
 }
 
 module.exports = { FIX_PATTERN, listCommits, transient, removedOrigins, reintroduced };

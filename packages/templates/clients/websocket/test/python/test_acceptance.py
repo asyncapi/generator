@@ -106,3 +106,61 @@ def test_hoppscotch_client_sends_message():
         if server_instance:
             server_instance.shutdown()  # This stops serve_forever()
         server_thread.join(timeout=5)
+
+def test_hoppscotch_client_reconnects_after_close():
+    # Regression test: close() sets the client's stop event, and a later
+    # connect() on the same instance must clear it. Otherwise the new
+    # worker thread exits immediately and the client silently never
+    # reconnects.
+    connections = []
+    active = []
+    lock = threading.Lock()
+
+    def handler(websocket):
+        with lock:
+            connections.append(websocket)
+            active.append(websocket)
+        try:
+            for message in websocket:
+                websocket.send(message)
+        finally:
+            with lock:
+                active.remove(websocket)
+
+    def wait_until(predicate, timeout=10):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.1)
+        return predicate()
+
+    with serve(handler, "127.0.0.1", 0) as server:
+        port = server.socket.getsockname()[1]
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        client = HoppscotchEchoWebSocketClient(f"ws://127.0.0.1:{port}")
+        received_messages = []
+        client.register_message_handler(received_messages.append)
+
+        try:
+            client.connect()
+            assert wait_until(lambda: len(connections) == 1), \
+                "Client did not establish the first connection"
+
+            client.close()
+            assert wait_until(lambda: len(active) == 0), \
+                "Server did not observe the client disconnecting"
+
+            client.connect()
+            assert wait_until(lambda: len(connections) == 2), \
+                "Client did not reconnect after close()"
+
+            client.send_echo_message("reconnect-check")
+            assert wait_until(lambda: "reconnect-check" in received_messages), \
+                "Client did not receive the echoed message after reconnecting"
+        finally:
+            client.close()
+            server.shutdown()
+            server_thread.join(timeout=5)

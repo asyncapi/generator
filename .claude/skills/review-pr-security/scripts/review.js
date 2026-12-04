@@ -31,8 +31,14 @@ const firstLine = (error) => String((error && error.message) || error).split('\n
 const lines = (out) => out.split('\0').filter(Boolean);
 
 // Every string is made visible again on the way out, so no hidden or bidirectional character reaches a reader.
+// The PR body alone keeps its newlines (normalizePr already kept them), so it stays readable.
 function serialize(value) {
-  return `${JSON.stringify(value, (key, v) => (typeof v === 'string' ? visible(v) : v), 2)}\n`;
+  const prBody = value && value.pr;
+  const replacer = function replacer(key, v) {
+    if (typeof v !== 'string') return v;
+    return visible(v, { keepNewlines: this === prBody && key === 'body' });
+  };
+  return `${JSON.stringify(value, replacer, 2)}\n`;
 }
 
 function print(value) {
@@ -201,8 +207,7 @@ function collect(git, ctx) {
       if (error instanceof Stop) throw error;
       unavailable.push(`${what}: the step failed`);
       if (!failedSteps.includes(step)) failedSteps.push(step);
-      process.stderr.write(`${visible(`${what} failed: ${firstLine(error)}`)}
-`);
+      process.stderr.write(`${visible(`${what} failed: ${firstLine(error)}`)}\n`);
       return null;
     }
   };

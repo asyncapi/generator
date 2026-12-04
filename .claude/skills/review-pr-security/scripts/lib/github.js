@@ -1,6 +1,6 @@
 // Shared by the review-pr-security scripts. Not run on its own.
 const { Stop, gh } = require('./git.js');
-const { scanRange, flagKey } = require('./scan.js');
+const { scanRange, historyKey } = require('./scan.js');
 const { truncate } = require('./paths.js');
 
 const REPO = 'asyncapi/generator';
@@ -40,6 +40,7 @@ function search(query) {
  * @throws {Stop} When the PR does not exist or gh fails.
  */
 function fetchPr(number) {
+  if (!Number.isSafeInteger(number) || number <= 0) throw new Stop(`Not a usable PR number: ${String(number)}`);
   const notFound = new Stop(`PR #${number} not found on ${REPO}.`);
   let out;
   try {
@@ -55,18 +56,9 @@ function fetchPr(number) {
     graphql,
     commits: pages([`repos/${REPO}/pulls/${number}/commits`]),
     reviews: pages([`repos/${REPO}/pulls/${number}/reviews`]),
-    mergedCount: null,
-    closedUnmergedCount: 0,
-    closedUnmerged: [],
+    ...authorStanding(graphql.author && graphql.author.login, search),
     closedFiles: {}
   };
-  const login = graphql.author && graphql.author.login;
-  if (!login || !LOGIN_PATTERN.test(login)) return raw;
-
-  raw.mergedCount = search(`repo:${REPO} type:pr is:merged author:${login}`).total_count;
-  const closed = search(`repo:${REPO} type:pr is:closed is:unmerged author:${login}`);
-  raw.closedUnmergedCount = closed.total_count;
-  raw.closedUnmerged = (closed.items || []).slice(0, CLOSED_LIMIT).map((i) => ({ number: i.number, title: i.title, closed_at: i.closed_at }));
   for (const item of raw.closedUnmerged) {
     try {
       raw.closedFiles[item.number] = pages([`repos/${REPO}/pulls/${item.number}/files`]).map((f) => f.filename);
@@ -76,6 +68,31 @@ function fetchPr(number) {
     }
   }
   return raw;
+}
+
+/**
+ * The author's PR counts in this repository. A failed search (a rate limit, say) or a login that cannot be
+ * put in a query is recorded in standingUnavailable instead of ending the review.
+ * @param {(string|null)} login PR author login.
+ * @param {(query: string) => {total_count: number, items: object[]}} searchFn
+ * @returns {{mergedCount: (number|null), closedUnmergedCount: (number|null), closedUnmerged: object[], standingUnavailable: (string|null)}}
+ */
+function authorStanding(login, searchFn) {
+  const none = (why) => ({ mergedCount: null, closedUnmergedCount: null, closedUnmerged: [], standingUnavailable: why });
+  if (typeof login !== 'string' || !LOGIN_PATTERN.test(login)) return none('author login unusable');
+  try {
+    const mergedCount = searchFn(`repo:${REPO} type:pr is:merged author:${login}`).total_count;
+    const closed = searchFn(`repo:${REPO} type:pr is:closed is:unmerged author:${login}`);
+    return {
+      mergedCount,
+      closedUnmergedCount: closed.total_count,
+      closedUnmerged: (closed.items || []).slice(0, CLOSED_LIMIT).map((i) => ({ number: i.number, title: i.title, closed_at: i.closed_at })),
+      standingUnavailable: null
+    };
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    return none('search failed');
+  }
 }
 
 /**
@@ -101,7 +118,15 @@ function emailParts(email) {
   return { local: email.slice(0, at).toLowerCase(), domain: truncate(email.slice(at + 1), 100) };
 }
 
-function normalizeCommit(c, maintainers) {
+// Prefers a maintainer other than the PR author, so a commit on a maintainer's own PR that names a
+// different maintainer is still caught by H4.
+function maintainerOf(candidates, maintainers, prAuthor) {
+  const matches = candidates.filter((v) => v && maintainers.includes(v));
+  const author = typeof prAuthor === 'string' ? prAuthor.toLowerCase() : null;
+  return matches.find((v) => v !== author) || matches[0] || null;
+}
+
+function normalizeCommit(c, maintainers, prAuthor) {
   const author = (c.commit && c.commit.author) || {};
   const committer = (c.commit && c.commit.committer) || {};
   const login = str(c.author && c.author.login, 100);
@@ -118,7 +143,7 @@ function normalizeCommit(c, maintainers) {
     committedAt: committer.date || null,
     verified: Boolean(c.commit && c.commit.verification && c.commit.verification.verified),
     subject: truncate(String((c.commit && c.commit.message) || '').split('\n')[0], 120),
-    maintainerMatch: candidates.find((v) => v && maintainers.includes(v)) || null
+    maintainerMatch: maintainerOf(candidates, maintainers, prAuthor)
   };
 }
 
@@ -134,6 +159,7 @@ function normalizePr(raw, maintainers) {
   if (raw.commits.length === COMMIT_CAP) unavailable.push(`commits beyond ${COMMIT_CAP}`);
   const events = ((g.timelineItems && g.timelineItems.nodes) || []).filter(Boolean);
   if (events.length === TIMELINE_CAP) unavailable.push(`force-push events beyond ${TIMELINE_CAP}`);
+  if (raw.standingUnavailable) unavailable.push(`author standing (${raw.standingUnavailable})`);
 
   const closedUnmerged = raw.closedUnmerged.map((c) => {
     const files = raw.closedFiles[c.number];
@@ -150,7 +176,7 @@ function normalizePr(raw, maintainers) {
     pr: {
       number: g.number,
       title: truncate(String(g.title || ''), 200),
-      body: truncate(String(g.body || ''), 2000),
+      body: truncate(String(g.body || ''), 2000, { keepNewlines: true }),
       url: g.url,
       state: g.state,
       isFork: Boolean(g.isCrossRepository),
@@ -165,7 +191,7 @@ function normalizePr(raw, maintainers) {
         createdAt: (g.author && g.author.createdAt) || null
       }
     },
-    commits: raw.commits.map((c) => normalizeCommit(c, maintainers)),
+    commits: raw.commits.map((c) => normalizeCommit(c, maintainers, g.author && g.author.login)),
     reviews: raw.reviews.map((r) => ({
       login: str(r.user && r.user.login, 100),
       state: r.state,
@@ -261,7 +287,19 @@ function identityFacts(pr, commits) {
  */
 function inspectForcePushes(git, number, forcePushes, baseSha, fetchUrl, riskMap, finalScan) {
   if (!Number.isInteger(number) || String(fetchUrl).startsWith('-')) throw new Stop('Refusing to fetch with an unusable PR number or URL.');
-  const final = new Set(finalScan.flags.map(flagKey));
+  const final = new Set(finalScan.flags.map(historyKey));
+  const blob = (sha, p) => {
+    // Why: `<sha>:<path>` reads ./ and ../ relative to the current folder, and control characters make no usable
+    // argument; such a path is never treated as shared with the base.
+    if (typeof p !== 'string' || p === '' || p.startsWith('./') || p.startsWith('../') || [...p].some((c) => c.charCodeAt(0) < 32)) return null;
+    const out = git.run(['rev-parse', '--verify', '--quiet', '--end-of-options', `${sha}:${p}`], { allowFail: true });
+    return out === null ? null : out.trim();
+  };
+  // A file the old head holds exactly as the base does came from the base (a stacked or older branch), not from the PR.
+  const sameAsBase = (before, p) => {
+    const old = blob(before, p);
+    return old !== null && old === blob(baseSha, p);
+  };
   return forcePushes.map(({ k, at, before }) => {
     const none = { k, at, inspectable: false, flags: [] };
     if (typeof before !== 'string' || !SHA_PATTERN.test(before)) return none;
@@ -270,7 +308,8 @@ function inspectForcePushes(git, number, forcePushes, baseSha, fetchUrl, riskMap
     const mergeBase = git.mergeBase(baseSha, before);
     if (mergeBase === null) return none;
     const flags = scanRange(git, mergeBase, before, riskMap).flags
-      .filter((f) => !final.has(flagKey(f)))
+      .filter((f) => !final.has(historyKey(f)))
+      .filter((f) => f.file === null || !sameAsBase(before, f.file))
       .map((f) => ({ ...f, source: `force-push:${k}` }));
     return { k, at, inspectable: true, flags };
   });
@@ -288,4 +327,4 @@ function earlierClosed(standing, highPaths) {
     .filter((c) => c.paths.length > 0);
 }
 
-module.exports = { fetchPr, parseCodeowners, normalizePr, commitsAfterApproval, identityFacts, inspectForcePushes, earlierClosed };
+module.exports = { fetchPr, authorStanding, parseCodeowners, normalizePr, commitsAfterApproval, identityFacts, inspectForcePushes, earlierClosed };

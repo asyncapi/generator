@@ -1,6 +1,6 @@
 // Shared by the review-pr-security scripts. Not run on its own.
 const { Stop } = require('./git.js');
-const { scanRange, flagKey } = require('./scan.js');
+const { scanRange, historyKey } = require('./scan.js');
 const { truncate } = require('./paths.js');
 
 const FIX_PATTERN = /fix|security|sanitiz|escap|validat|travers|CVE|inject/i;
@@ -56,12 +56,12 @@ function transient(git, commits, riskMap, finalScan) {
   const mergeCommits = commits.filter((c) => c.parents.length >= 2).map((c) => c.sha);
   const items = [];
   if (commits.length < 2) return { items, mergeCommits };
-  const finalKeys = new Set(finalScan.flags.map(flagKey));
+  const finalKeys = new Set(finalScan.flags.map(historyKey));
   for (const commit of commits) {
     if (commit.parents.length !== 1) continue;
     const { flags } = scanRange(git, commit.parents[0], commit.sha, riskMap);
     for (const flag of flags) {
-      if ((flag.severity === 'block' || flag.severity === 'warn') && !finalKeys.has(flagKey(flag))) {
+      if ((flag.severity === 'block' || flag.severity === 'warn') && !finalKeys.has(historyKey(flag))) {
         items.push({
           id: 'H1',
           commit: commit.sha,

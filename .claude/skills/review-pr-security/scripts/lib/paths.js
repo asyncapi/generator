@@ -33,12 +33,20 @@ function removeDir(key) {
   fs.rmSync(workDir(key), { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 
-function visible(text) {
-  return text.replace(INVISIBLE, (c) => `<U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
+/**
+ * @param {string} text
+ * @param {{keepNewlines?: boolean}} [opts] keepNewlines keeps `\n` (after turning `\r\n` into `\n`), for multi-line PR text.
+ * @returns {string} The text with hidden, bidirectional and control characters written as `<U+XXXX>`.
+ */
+function visible(text, opts = {}) {
+  const source = opts.keepNewlines ? text.replace(/\r\n/g, '\n') : text;
+  return source.replace(INVISIBLE, (c) => (opts.keepNewlines && c === '\n'
+    ? c
+    : `<U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}>`));
 }
 
-function truncate(text, max) {
-  const clean = visible(text);
+function truncate(text, max, opts = {}) {
+  const clean = visible(text, opts);
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 

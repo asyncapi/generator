@@ -17,7 +17,20 @@ function flagKey(flag) {
   return `${flag.id}|${flag.file}|${flag.evidence}`;
 }
 
-const idNumber = (id) => Number(String(id).replace(/\D/g, ''));
+// Flags whose evidence names a file status ("(added)", "(changed)") or a count rather than the content.
+const STATUS_ONLY = ['M0', 'M7', 'M10', 'M21', 'M23'];
+
+/**
+ * Identity of a flag when a per-commit or force-push scan is compared with the final scan: a status-only flag
+ * on the same file is the same finding whatever status word its evidence carries.
+ * @param {{id: string, file: (string|null), evidence: string}} flag
+ * @returns {string}
+ */
+function historyKey(flag) {
+  return STATUS_ONLY.includes(flag.id) ? `${flag.id}|${flag.file}` : flagKey(flag);
+}
+
+const idNumber =(id) => Number(String(id).replace(/\D/g, ''));
 
 function compareFlags(a, b) {
   if (a.severity !== b.severity) return SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
@@ -88,4 +101,4 @@ function scanRange(git, baseSha, headSha, riskMap, text = EMPTY_TEXT) {
   };
 }
 
-module.exports = { scanRange, flagKey, runChecks };
+module.exports = { scanRange, flagKey, historyKey, runChecks };

@@ -108,10 +108,13 @@ def test_hoppscotch_client_sends_message():
         server_thread.join(timeout=5)
 
 def test_hoppscotch_client_reconnects_after_close():
-    # Regression test: close() sets the client's stop event, and a later
-    # connect() on the same instance must clear it. Otherwise the new
-    # worker thread exits immediately and the client silently never
-    # reconnects.
+    # Regression test: close() sets the client's stop event, so a later
+    # connect() on the same instance must start from fresh connection
+    # state. Reusing the set event makes the new worker thread exit
+    # immediately (the client silently never reconnects), and merely
+    # clearing the shared event lets a previous worker that has not
+    # exited yet run against the new connection's app. Each connection
+    # therefore gets its own stop event and app.
     connections = []
     active = []
     lock = threading.Lock()
@@ -148,18 +151,40 @@ def test_hoppscotch_client_reconnects_after_close():
             client.connect()
             assert wait_until(lambda: len(connections) == 1), \
                 "Client did not establish the first connection"
+            first_stop_event = client._stop_event
+            first_ws_app = client.ws_app
 
-            client.close()
-            assert wait_until(lambda: len(active) == 0), \
-                "Server did not observe the client disconnecting"
+            # Two close/connect cycles: reconnecting must work every
+            # time, not just once, and must leave exactly one live
+            # connection (a stale worker driving the new app would
+            # surface as a second connection or a broken echo).
+            for cycle in (2, 3):
+                client.close()
+                assert wait_until(lambda: len(active) == 0), \
+                    "Server did not observe the client disconnecting"
 
-            client.connect()
-            assert wait_until(lambda: len(connections) == 2), \
-                "Client did not reconnect after close()"
+                client.connect()
+                assert wait_until(lambda: len(connections) == cycle), \
+                    "Client did not reconnect after close()"
+                assert wait_until(lambda: len(active) == 1), \
+                    "Expected exactly one live connection after reconnecting"
 
-            client.send_echo_message("reconnect-check")
-            assert wait_until(lambda: "reconnect-check" in received_messages), \
-                "Client did not receive the echoed message after reconnecting"
+                # The reconnected client must run on fresh state: the
+                # previous connection's stop event stays set, so its
+                # worker can never pick up this connection.
+                assert client._stop_event is not first_stop_event, \
+                    "Reconnect reused the previous connection's stop event"
+                assert first_stop_event.is_set(), \
+                    "Previous connection's stop event was cleared on reconnect"
+                assert client.ws_app is not first_ws_app, \
+                    "Reconnect reused the previous connection's app"
+                first_stop_event = client._stop_event
+                first_ws_app = client.ws_app
+
+                message = f"reconnect-check-{cycle}"
+                client.send_echo_message(message)
+                assert wait_until(lambda: message in received_messages), \
+                    "Client did not receive the echoed message after reconnecting"
         finally:
             client.close()
             server.shutdown()

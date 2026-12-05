@@ -1167,26 +1167,35 @@ class SlackWebsocketAPIClient:
 
   def connect(self):
       \\"\\"\\"Establish the connection and start the run_forever loop in a background thread.\\"\\"\\"
-      self._stop_event.clear()
+      # Stop any previous worker before replacing the shared state. Each
+      # connection gets its own stop event and app, captured by its worker
+      # thread below, so a worker from an earlier connection keeps its own
+      # (set) event and exits instead of running against this connection.
+      self._stop_event.set()
+      if self.ws_app:
+          self.ws_app.close()
+      stop_event = threading.Event()
+      self._stop_event = stop_event
       ssl_opts = {\\"ca_certs\\": certifi.where()}
-      self.ws_app = websocket.WebSocketApp(
+      ws_app = websocket.WebSocketApp(
           self.url,
           on_open=self.on_open,
           on_message=self.on_message,
           on_error=self.on_error,
           on_close=self.on_close
       )
+      self.ws_app = ws_app
       # Run the WebSocketApp's run_forever in a separate thread with multithreading enabled.
       def run():
 
           retry = 0
           max_retries = 5
         
-          while not self._stop_event.is_set() and retry < max_retries:
+          while not stop_event.is_set() and retry < max_retries:
               try:
                   retry += 1
                   print(\\"Starting WebSocket thread...\\")
-                  self.ws_app.run_forever(sslopt=ssl_opts)
+                  ws_app.run_forever(sslopt=ssl_opts)
               except Exception as e:
                   print(f\\"Exception in WebSocket thread: {e}\\")  # Print full error details
 
@@ -1637,26 +1646,35 @@ class HoppscotchClient:
 
   def connect(self):
       \\"\\"\\"Establish the connection and start the run_forever loop in a background thread.\\"\\"\\"
-      self._stop_event.clear()
+      # Stop any previous worker before replacing the shared state. Each
+      # connection gets its own stop event and app, captured by its worker
+      # thread below, so a worker from an earlier connection keeps its own
+      # (set) event and exits instead of running against this connection.
+      self._stop_event.set()
+      if self.ws_app:
+          self.ws_app.close()
+      stop_event = threading.Event()
+      self._stop_event = stop_event
       ssl_opts = {\\"ca_certs\\": certifi.where()}
-      self.ws_app = websocket.WebSocketApp(
+      ws_app = websocket.WebSocketApp(
           self.url,
           on_open=self.on_open,
           on_message=self.on_message,
           on_error=self.on_error,
           on_close=self.on_close
       )
+      self.ws_app = ws_app
       # Run the WebSocketApp's run_forever in a separate thread with multithreading enabled.
       def run():
 
           retry = 0
           max_retries = 5
         
-          while not self._stop_event.is_set() and retry < max_retries:
+          while not stop_event.is_set() and retry < max_retries:
               try:
                   retry += 1
                   print(\\"Starting WebSocket thread...\\")
-                  self.ws_app.run_forever(sslopt=ssl_opts)
+                  ws_app.run_forever(sslopt=ssl_opts)
               except Exception as e:
                   print(f\\"Exception in WebSocket thread: {e}\\")  # Print full error details
 
@@ -2105,26 +2123,35 @@ class HoppscotchEchoWebSocketClient:
 
   def connect(self):
       \\"\\"\\"Establish the connection and start the run_forever loop in a background thread.\\"\\"\\"
-      self._stop_event.clear()
+      # Stop any previous worker before replacing the shared state. Each
+      # connection gets its own stop event and app, captured by its worker
+      # thread below, so a worker from an earlier connection keeps its own
+      # (set) event and exits instead of running against this connection.
+      self._stop_event.set()
+      if self.ws_app:
+          self.ws_app.close()
+      stop_event = threading.Event()
+      self._stop_event = stop_event
       ssl_opts = {\\"ca_certs\\": certifi.where()}
-      self.ws_app = websocket.WebSocketApp(
+      ws_app = websocket.WebSocketApp(
           self.url,
           on_open=self.on_open,
           on_message=self.on_message,
           on_error=self.on_error,
           on_close=self.on_close
       )
+      self.ws_app = ws_app
       # Run the WebSocketApp's run_forever in a separate thread with multithreading enabled.
       def run():
 
           retry = 0
           max_retries = 5
         
-          while not self._stop_event.is_set() and retry < max_retries:
+          while not stop_event.is_set() and retry < max_retries:
               try:
                   retry += 1
                   print(\\"Starting WebSocket thread...\\")
-                  self.ws_app.run_forever(sslopt=ssl_opts)
+                  ws_app.run_forever(sslopt=ssl_opts)
               except Exception as e:
                   print(f\\"Exception in WebSocket thread: {e}\\")  # Print full error details
 
@@ -2531,26 +2558,35 @@ class PostmanEchoWebSocketClientClient:
 
   def connect(self):
       \\"\\"\\"Establish the connection and start the run_forever loop in a background thread.\\"\\"\\"
-      self._stop_event.clear()
+      # Stop any previous worker before replacing the shared state. Each
+      # connection gets its own stop event and app, captured by its worker
+      # thread below, so a worker from an earlier connection keeps its own
+      # (set) event and exits instead of running against this connection.
+      self._stop_event.set()
+      if self.ws_app:
+          self.ws_app.close()
+      stop_event = threading.Event()
+      self._stop_event = stop_event
       ssl_opts = {\\"ca_certs\\": certifi.where()}
-      self.ws_app = websocket.WebSocketApp(
+      ws_app = websocket.WebSocketApp(
           self.url,
           on_open=self.on_open,
           on_message=self.on_message,
           on_error=self.on_error,
           on_close=self.on_close
       )
+      self.ws_app = ws_app
       # Run the WebSocketApp's run_forever in a separate thread with multithreading enabled.
       def run():
 
           retry = 0
           max_retries = 5
         
-          while not self._stop_event.is_set() and retry < max_retries:
+          while not stop_event.is_set() and retry < max_retries:
               try:
                   retry += 1
                   print(\\"Starting WebSocket thread...\\")
-                  self.ws_app.run_forever(sslopt=ssl_opts)
+                  ws_app.run_forever(sslopt=ssl_opts)
               except Exception as e:
                   print(f\\"Exception in WebSocket thread: {e}\\")  # Print full error details
 

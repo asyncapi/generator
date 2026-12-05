@@ -3,4 +3,4 @@
 "@asyncapi/generator": patch
 ---
 
-fix: clear the stop event in the Python WebSocket client's `connect()` so a closed client can reconnect
+fix: give each Python WebSocket connection its own stop event and app in `connect()` so a closed client can reconnect without a stale worker picking up the new connection

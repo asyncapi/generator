@@ -272,6 +272,7 @@ def test_hoppscotch_client_retired_mid_handshake_closes_cleanly():
     handshake_count = 0
     handshake_paused = threading.Event()
     release_handshake = threading.Event()
+    barrier_expired = threading.Event()
 
     def process_request(connection, request):
         nonlocal handshake_count
@@ -280,7 +281,12 @@ def test_hoppscotch_client_retired_mid_handshake_closes_cleanly():
             count = handshake_count
         if count == 2:
             handshake_paused.set()
-            release_handshake.wait(timeout=10)
+            # Bounded wait so failure cleanup can proceed, but record
+            # expiry: if the barrier times out, the handshake would be
+            # accepted normally and the test could pass without ever
+            # exercising mid-handshake retirement.
+            if not release_handshake.wait(timeout=30):
+                barrier_expired.set()
         return None
 
     def handler(websocket):
@@ -331,6 +337,8 @@ def test_hoppscotch_client_retired_mid_handshake_closes_cleanly():
             client.connect()
 
             release_handshake.set()
+            assert not barrier_expired.is_set(), \
+                "Handshake barrier expired before retirement; mid-handshake overlap was not exercised"
 
             # The retired handshake completes and must close itself;
             # only the replacement connection stays live.

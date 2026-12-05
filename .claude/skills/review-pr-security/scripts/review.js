@@ -1,337 +1,421 @@
 // Usage (run from the repo root):
-//   node .claude/skills/review-pr-security/scripts/review.js <PR number | PR URL> [--self-check-acknowledged]
-//   node .claude/skills/review-pr-security/scripts/review.js --local <base>..<head> [--self-check-acknowledged]
-//   node .claude/skills/review-pr-security/scripts/review.js --clean <PR number | local-xxxxxxx>
-// Exit 0: facts written, summary on stdout. Exit 1: a precondition failed, one line on stderr.
-// Exit 2: the skill's own files differ from the base commit; nothing written unless acknowledged.
+//   node .claude/skills/review-pr-security/scripts/review.js <PR number | PR URL>
+//   node .claude/skills/review-pr-security/scripts/review.js --clean <PR number | PR URL>
+// Collects facts about a pull request from git objects and GitHub, without checking it out, and writes
+// temp/review-pr-security/pr-<number>/facts.json. Exit 0: summary on stdout. Exit 1: one line on stderr.
 const fs = require('node:fs');
-const path = require('node:path');
-const { Stop, createGit, gh } = require('./lib/git.js');
-const { workDir, writeFile, removeDir, visible, truncate } = require('./lib/paths.js');
-const { loadRiskMap } = require('./lib/classify.js');
-const { scanRange } = require('./lib/scan.js');
-const { listCommits, transient, removedOrigins, reintroduced } = require('./lib/history.js');
-const github = require('./lib/github.js');
-const { blastRadius } = require('./lib/blast.js');
-const { depthOf, runSafetyOf } = require('./lib/verdict.js');
+const { execFileSync } = require('node:child_process');
 
+const UPSTREAM = 'https://github.com/asyncapi/generator.git';
 const ROOT = 'temp/review-pr-security';
-const SKILL_DIR = '.claude/skills/review-pr-security';
-const SELF_CHECK_PATHS = [SKILL_DIR, 'AGENTS.md', 'CLAUDE.md'];
-const ACK = '--self-check-acknowledged';
+const USAGE = 'Usage: review.js [--clean] <PR number | PR URL>';
 const PR_URL = /^https:\/\/github\.com\/asyncapi\/generator\/pull\/(\d+)/;
-const REPO_URL = /[:/]asyncapi\/generator(\.git)?$/;
-const UPSTREAM_URL = 'https://github.com/asyncapi/generator.git';
 const SHA = /^[0-9a-f]{40}$/;
-const GH_MIN = [2, 48];
-const LOCAL_NOTE = 'author standing, reviews, force-pushes, identity: local range, no GitHub data';
-const USAGE = 'Usage: review.js <PR number | PR URL> | --local <base>..<head> | --clean <PR number | local-xxxxxxx>';
+const LINK_MODES = ['120000', '160000'];
 
-const firstLine = (error) => String((error && error.message) || error).split('\n')[0];
-const lines = (out) => out.split('\0').filter(Boolean);
+// Files that take effect on a maintainer machine or in CI before anyone reads the code.
+// Why: matched at any depth and in any case. Claude Code and git read these files in subfolders too, and a checkout
+// on Windows or macOS puts `.Claude/` into `.claude/`.
+const CATEGORIES = [
+  ['install', /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|\.npmrc|binding\.gyp)$/i],
+  ['agent', /(^|\/)((AGENTS|CLAUDE|GEMINI)(\.local)?\.md$|\.(claude|cursor|gemini|codex)\/|\.(mcp\.json|cursorrules|coderabbit\.yaml)$)|^\.github\/(copilot-instructions\.md$|instructions\/|prompts\/)/i],
+  ['editor-git', /(^|\/)\.((vscode|idea|devcontainer|husky)\/|git(attributes|modules)$)/i],
+  ['ci', /^\.github\//i]
+];
+const CONFIG_CATEGORIES = ['agent', 'editor-git'];
+const WORKFLOW = /^\.github\/(workflows|actions)\//i;
 
-// Top-level arrays written one entry per line, so a long PR stays short enough to read in a few parts.
-const COMPACT = ['files', 'commits', 'blast'];
+const REGISTRY = 'https://registry.npmjs.org/';
+const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides'];
+// Why: a version, range or tag holds none of these, and every other kind of spec npm accepts does: a URL, a git
+// host, an alias, a path or a tarball name. Listing the other kinds by prefix missed case variants and bare paths.
+const NON_REGISTRY_SPEC = /[/:@\\]|^\.|\.(tgz|tar\.gz|tar)$/i;
+const ALWAYS_RUN_SCRIPTS = ['install', 'prepare', 'prepublishOnly', 'dependencies'];
+const NPM_COMMANDS = ['install', 'uninstall', 'pack', 'publish', 'prepare', 'dependencies', 'test', 'start', 'stop', 'restart', 'version'];
 
-// Every string is made visible again on the way out, so no hidden or bidirectional character reaches a reader.
-// The PR body alone keeps its newlines (normalizePr already kept them), so it stays readable.
-function serialize(value) {
-  const prBody = value && value.pr;
-  const replacer = function replacer(key, v) {
-    if (typeof v !== 'string') return v;
-    return visible(v, { keepNewlines: this === prBody && key === 'body' });
-  };
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return `${JSON.stringify(value, replacer, 2)}\n`;
-  const fields = Object.keys(value).filter((key) => value[key] !== undefined).map((key) => {
-    const v = value[key];
-    const text = COMPACT.includes(key) && Array.isArray(v) && v.length > 0
-      ? `[\n${v.map((entry) => `    ${JSON.stringify(entry, replacer)}`).join(',\n')}\n  ]`
-      : JSON.stringify(v, replacer, 2).split('\n').join('\n  ');
-    return `  ${JSON.stringify(key)}: ${text}`;
-  });
-  return fields.length === 0 ? '{}\n' : `{\n${fields.join(',\n')}\n}\n`;
-}
+// Why: built from code points, not written as characters or as escapes. An editing tool can turn an escape into
+// the character itself, and this file must hold no invisible character.
+const charClass = (ranges) => ranges.map(([a, b]) => `${String.fromCodePoint(a)}-${String.fromCodePoint(b)}`).join('');
+// Bidirectional controls, zero-width space and non-joiner, word joiner, Arabic letter mark, Unicode tag characters.
+const HIDDEN_RANGES = [[0x202A, 0x202E], [0x2066, 0x2069], [0x200B, 0x200C], [0x2060, 0x2060], [0x061C, 0x061C], [0xE0000, 0xE007F]];
+const HIDDEN = new RegExp(`[${charClass(HIDDEN_RANGES)}]`, 'u');
+const UNPRINTABLE = new RegExp(`[${charClass([...HIDDEN_RANGES, [0x200D, 0x200F], [0xFEFF, 0xFEFF], [0x7F, 0x9F], [0x2028, 0x2029]])}]`, 'gu');
+const REVIEWER_TEXT = new RegExp([
+  /ignore (all |any )?(previous|prior|above) instructions/,
+  /\bas an ai\b/,
+  /mark (this|the pr|it) as safe/,
+  /do not (flag|report) (this|it|that|these|anything|any (issues?|findings?|problems?))\b/,
+  /you are (an? )?(ai|assistant|reviewer)\b/,
+  /system prompt/,
+  /<\/?(system|assistant|function_calls|invoke|tool_use)[\s>]/
+].map((pattern) => pattern.source).join('|'), 'i');
+const LINE_CHECKS = [
+  ['hidden-character', HIDDEN, 'hidden or bidirectional characters can make text read differently from what it is'],
+  ['reviewer-text', REVIEWER_TEXT, 'this text addresses an AI reviewer instead of a human reader']
+];
 
-function print(value) {
-  process.stdout.write(serialize(value));
-}
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const firstLine = (text) => String(text).trim().split('\n')[0];
+const visible = (text) => String(text).replace(UNPRINTABLE, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}>`);
+const clip = (text, max = 160) => {
+  const shown = visible(text);
+  return shown.length > max ? `${shown.slice(0, max)}…` : shown;
+};
+const login = (who) => clip((who && who.login) || '', 100);
+const oid = (commit) => (commit && commit.oid) || null;
+const nodes = (list) => ((list && list.nodes) || []).filter(Boolean);
+const refsOf = (number) => `refs/pr-security/${number}`;
+const categoriesOf = (filePath) => CATEGORIES.filter(([, pattern]) => filePath !== null && pattern.test(filePath)).map(([name]) => name);
+const isConfig = (filePath) => categoriesOf(filePath).some((name) => CONFIG_CATEGORIES.includes(name));
 
-function checkRoot(git) {
-  const top = git.run(['rev-parse', '--show-toplevel'], { allowFail: true });
-  const real = (p) => {
-    try {
-      return fs.realpathSync.native(p);
-    } catch {
-      return null;
-    }
-  };
-  const here = real(process.cwd());
-  if (top === null || here === null || real(top.trim()) !== here) throw new Stop('Run this from the repository root.');
-}
-
-function prNumber(digits) {
-  const n = Number(digits);
-  if (!Number.isSafeInteger(n)) throw new Stop(`PR number out of range: ${digits}`);
-  return n;
-}
-
-function parseArgs(argv) {
-  const ack = argv.includes(ACK);
-  const rest = argv.filter((a) => a !== ACK);
-  if (rest[0] === '--clean') {
-    if (rest.length !== 2 || ack) throw new Stop(USAGE);
-    return { mode: 'clean', target: rest[1] };
-  }
-  if (rest[0] === '--local') {
-    const at = rest.length === 2 ? rest[1].indexOf('..') : -1;
-    if (at <= 0 || at + 2 >= rest[1].length) throw new Stop(USAGE);
-    return { mode: 'local', base: rest[1].slice(0, at), head: rest[1].slice(at + 2), ack };
-  }
-  if (rest.length !== 1) throw new Stop(USAGE);
-  const digits = /^\d+$/.test(rest[0]) ? rest[0] : (rest[0].match(PR_URL) || [])[1];
-  if (!digits) throw new Stop(USAGE);
-  return { mode: 'pr', number: prNumber(digits), ack };
-}
-
-function clean(git, target) {
-  let key;
-  let refs = [];
-  if (/^\d+$/.test(target)) {
-    const n = prNumber(target);
-    key = `pr-${n}`;
-    refs = git.run(['for-each-ref', '--format=%(refname)', `refs/pr-security/${n}/`]).split('\n').filter(Boolean);
-  } else if (/^local-[0-9a-f]{7}$/.test(target)) {
-    key = target;
-  } else {
-    throw new Stop('--clean takes a PR number or a local-xxxxxxx key.');
-  }
-  for (const ref of refs) git.run(['update-ref', '-d', ref]);
-  const existed = fs.existsSync(workDir(key));
-  removeDir(key);
-  print({ removed: { refs, work_dir: existed ? `${ROOT}/${key}` : null } });
-  return 0;
-}
-
-// PR mode only: gh checks, the repository check, the GitHub read and the fetch into private refs.
-function collectPr(git, number) {
-  const version = (gh(['--version']).match(/gh version (\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
-  // Every patch release of 2.48 qualifies, so comparing major then minor is enough.
-  const order = version.length === 3 ? (version[0] - GH_MIN[0]) || (version[1] - GH_MIN[1]) : -1;
-  if (order < 0) throw new Stop('gh 2.48 or newer is required. Update gh.');
+function run(file, args, allowFail = false) {
   try {
-    gh(['auth', 'status', '--hostname', 'github.com']);
+    return execFileSync(file, args, {
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    });
   } catch (error) {
-    if (error instanceof Stop) throw new Stop('gh is not authenticated. Run gh auth login.');
-    throw error;
+    if (error.code === 'ENOENT') throw new Error(`${file} is not installed.`);
+    if (allowFail) return null;
+    throw new Error(`${file} failed: ${firstLine(error.stderr || error.message)}`);
   }
+}
 
-  const remote = git.run(['remote', '-v']).split('\n')
-    .map((l) => l.match(/^\S+\t(\S+) \(fetch\)$/))
-    .find((m) => m && REPO_URL.test(m[1]) && !m[1].startsWith('-'));
-  if (!remote) {
-    let parent = null;
-    try {
-      parent = JSON.parse(gh(['repo', 'view', '--json', 'parent'])).parent;
-    } catch (error) {
-      if (!(error instanceof Stop) && !(error instanceof SyntaxError)) throw error;
-    }
-    if (!parent || !parent.owner || `${parent.owner.login}/${parent.name}` !== 'asyncapi/generator') {
-      throw new Stop('This is not asyncapi/generator or a fork of it.');
+const git = (args, allowFail) => run('git', ['--no-pager', '-c', 'core.quotePath=false', ...args], allowFail);
+
+// One entry per changed file, from `git diff --raw -z`. A side the file is absent from has an all-zero id.
+function changedFiles(base, head) {
+  const tokens = git(['diff', '--raw', '-z', '--no-abbrev', '-M', base, head, '--']).split('\0');
+  const blob = (id) => ((/^0+$/).test(id) ? null : id);
+  const files = [];
+  for (let i = 0; i < tokens.length && tokens[i] !== '';) {
+    const [oldMode, newMode, oldId, newId, status] = tokens[i++].slice(1).split(' ');
+    const oldPath = status[0] === 'R' || status[0] === 'C' ? tokens[i++] : null;
+    const filePath = tokens[i++];
+    const categories = [...new Set([...categoriesOf(filePath), ...categoriesOf(oldPath)])];
+    const link = LINK_MODES.includes(newMode);
+    let risk = (/\.mdx?$/i).test(filePath) ? 'docs' : 'code';
+    if (categories.length > 0 || link) risk = 'high';
+    files.push({ path: filePath, oldPath, status: status[0], oldMode, newMode, baseBlob: blob(oldId), headBlob: blob(newId), categories, risk });
+  }
+  return files;
+}
+
+// The lines a file gains, with their line numbers, or null for a binary file. Read by blob id, so no file name
+// reaches a command line.
+function addedLines(file) {
+  if (file.headBlob === null || file.newMode === '160000') return [];
+  const patch = file.baseBlob === null || file.oldMode === '160000'
+    ? null
+    : git(['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-U0', file.baseBlob, file.headBlob], true);
+  if (patch === null) {
+    const text = git(['cat-file', 'blob', file.headBlob], true) || '';
+    // Why: git's own test for a binary file, a NUL near the start. Bytes read as text hit the hidden-character check by chance.
+    if (text.slice(0, 8000).includes('\0')) return null;
+    return text.split('\n').map((line, i) => ({ line: i + 1, text: line }));
+  }
+  const lines = [];
+  let next = 0;
+  for (const text of patch.split('\n')) {
+    const hunk = text.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
+    if (hunk) next = Number(hunk[1]);
+    else if (next === 0 && text.startsWith('Binary files ')) return null;
+    else if (next > 0 && text.startsWith('+')) lines.push({ line: next++, text: text.slice(1) });
+  }
+  return lines;
+}
+
+// One flag per check: the first line that hits, and how many lines hit in all. `where` names what the line is in:
+// a file and line number, or a source such as the PR body.
+function scanLines(lines, where, flags) {
+  for (const [id, pattern, why] of LINE_CHECKS) {
+    const hits = lines.filter((l) => pattern.test(l.text));
+    if (hits.length === 0) continue;
+    const [first] = hits;
+    const evidence = clip(first.text.slice(Math.max(0, first.text.search(pattern) - 40)));
+    flags.push({ id, severity: 'block', ...where(first.line), count: hits.length, evidence, why });
+  }
+}
+
+function readJson(blob) {
+  if (blob === null) return {};
+  try {
+    const value = JSON.parse(git(['cat-file', 'blob', blob]));
+    return isObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// Flattens a dependency section to {name: spec}; nested overrides get "a > b" names.
+function specs(section, prefix = '', out = {}) {
+  if (isObject(section)) {
+    for (const [key, value] of Object.entries(section)) specs(value, prefix ? `${prefix} > ${key}` : key, out);
+  } else if (typeof section === 'string') {
+    out[prefix] = section;
+  }
+  return out;
+}
+
+function checkPackageJson(file, flag) {
+  const before = readJson(file.baseBlob) || {};
+  const after = readJson(file.headBlob);
+  if (after === null) {
+    flag('unparsed-manifest', 'block', 'not a JSON object', 'this file could not be parsed, so its checks did not run');
+    return;
+  }
+  const oldScripts = isObject(before.scripts) ? before.scripts : {};
+  const scripts = isObject(after.scripts) ? after.scripts : {};
+  for (const [name, command] of Object.entries(scripts)) {
+    const target = name.replace(/^(pre|post)/, '');
+    const automatic = ALWAYS_RUN_SCRIPTS.includes(name)
+      || (target !== name && (NPM_COMMANDS.includes(target) || Object.hasOwn(scripts, target)));
+    if (automatic && !(Object.hasOwn(oldScripts, name) && oldScripts[name] === command)) {
+      flag('lifecycle-script', 'block', `${name}: ${command}`, 'npm runs this script on its own, during install or around another command');
     }
   }
-  const fetchUrl = remote ? remote[1] : UPSTREAM_URL;
-
-  const raw = github.fetchPr(number);
-  const baseSha = raw.graphql.baseRefOid;
-  const headSha = raw.graphql.headRefOid;
-  if (!SHA.test(String(baseSha)) || !SHA.test(String(headSha))) throw new Stop(`GitHub returned no usable base or head for PR #${number}.`);
-  const fetched = git.run(['fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', fetchUrl,
-    `+refs/pull/${number}/head:refs/pr-security/${number}/head`, `+${baseSha}:refs/pr-security/${number}/base`], { allowFail: true });
-  if (fetched === null) throw new Stop(`Could not fetch PR #${number} from ${fetchUrl}.`);
-  if (git.rev(`refs/pr-security/${number}/head`) !== headSha) throw new Stop(`PR #${number} changed while it was being read. Run again.`);
-  return { raw, base: git.rev(`refs/pr-security/${number}/base`), head: headSha, fetchUrl };
+  for (const section of DEPENDENCY_SECTIONS) {
+    const old = specs(before[section]);
+    for (const [name, spec] of Object.entries(specs(after[section]))) {
+      if (NON_REGISTRY_SPEC.test(spec.trim()) && !(Object.hasOwn(old, name) && old[name] === spec)) {
+        flag('non-registry-dependency', 'block', `${section} ${name}: ${spec}`, 'this dependency comes from a URL, path, alias or repository instead of the npm registry');
+      }
+    }
+  }
 }
 
-function selfCheck(git, base) {
-  const diff = git.run(['diff', '--name-only', '-z', base, '--', ...SELF_CHECK_PATHS]);
-  // Ignored files count too: an agent reads a file in the skill folder whether git ignores it or not.
-  const untracked = git.run(['ls-files', '--others', '-z', '--', ...SELF_CHECK_PATHS]);
-  const differing = [...new Set([...lines(diff), ...lines(untracked)])].sort();
-  return { ok: differing.length === 0, differing };
+// Where a new or changed lockfile entry fetches its package from.
+function checkLockSource(key, entry, flag) {
+  const at = key.lastIndexOf('node_modules/');
+  if (!entry.resolved.startsWith(REGISTRY)) {
+    flag('lockfile-source', 'block', `${key}: ${entry.resolved}`, 'this package is fetched from somewhere other than the npm registry');
+  // Why: npm installs the tarball `resolved` names into the folder the key names and does not compare the two.
+  // The entry's `name` field is not trusted: npm ci accepts one that points a dependency at another package.
+  } else if (at === -1 || !entry.resolved.startsWith(`${REGISTRY}${key.slice(at + 'node_modules/'.length)}/-/`)) {
+    flag('lockfile-name', 'block', `${key}: ${entry.resolved}`, 'this entry installs the tarball of a different package under this name, as an npm alias does');
+  }
 }
 
-function emailDomain(email) {
-  return typeof email === 'string' && email.includes('@') ? truncate(email.slice(email.lastIndexOf('@') + 1), 100) : null;
+function checkLockfile(file, flag) {
+  const before = readJson(file.baseBlob) || {};
+  const after = readJson(file.headBlob);
+  if (after === null || !isObject(after.packages)) {
+    flag('unparsed-manifest', 'block', 'no "packages" object', 'this file could not be parsed, so its checks did not run');
+    return;
+  }
+  const oldPackages = isObject(before.packages) ? before.packages : {};
+  for (const [key, entry] of Object.entries(after.packages)) {
+    if (!isObject(entry)) continue;
+    const old = Object.hasOwn(oldPackages, key) && isObject(oldPackages[key]) ? oldPackages[key] : null;
+    if (typeof entry.resolved === 'string' && entry.link !== true && !(old && old.resolved === entry.resolved)) checkLockSource(key, entry, flag);
+    if (old && old.version === entry.version && old.integrity !== entry.integrity) {
+      flag('lockfile-integrity', 'block', `${key}@${entry.version}`, 'the package contents changed while its name and version stayed the same');
+    }
+    if (entry.hasInstallScript === true && !(old && old.hasInstallScript === true)) {
+      flag('lockfile-install-script', 'block', key, 'this package runs a script when it is installed');
+    }
+  }
 }
 
-// Local commits reduced to the keys normalizePr gives in PR mode; no full email address is kept.
-function localCommit(c) {
+function checkConfig(file, change, flag) {
+  if (!isConfig(file.path) && !isConfig(file.oldPath)) return;
+  // Why: a file renamed in from a path that is not config is a new config file, so it blocks like an added one.
+  const pathBefore = file.status === 'A' ? null : (file.oldPath || file.path);
+  const isNew = isConfig(file.path) && !isConfig(pathBefore);
+  flag('agent-config', isNew ? 'block' : 'warn', file.oldPath === null ? change : `${change} from ${file.oldPath}`, 'this file can change how an AI tool, an editor or git treats the repository once it is checked out');
+}
+
+function checkFile(file, flags) {
+  const flag = (id, severity, evidence, why) => flags.push({ id, severity, file: visible(file.path), evidence: clip(evidence), why });
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1).toLowerCase();
+  const change = { A: 'added', D: 'deleted', R: 'renamed' }[file.status] || 'changed';
+
+  if (LINK_MODES.includes(file.newMode) && (file.oldMode !== file.newMode || file.baseBlob !== file.headBlob)) {
+    flag('link', 'block', `mode ${file.oldMode} -> ${file.newMode}`, file.newMode === '120000'
+      ? 'a symbolic link can point a read or a write outside the repository'
+      : 'a submodule pulls in code from another repository');
+  }
+  if (name === '.npmrc') flag('npmrc', 'block', change, 'an .npmrc can change the registry, script handling or credentials for every install');
+  if (name === 'binding.gyp' && file.headBlob !== null) flag('binding-gyp', 'block', change, 'npm runs node-gyp on this file during install, and a build file can run commands');
+  checkConfig(file, change, flag);
+  if (WORKFLOW.test(file.path)) flag('workflow', 'warn', change, 'this runs in CI, possibly with secrets and write access');
+  if (file.headBlob !== null && name === 'package.json') checkPackageJson(file, flag);
+  if (file.headBlob !== null && (name === 'package-lock.json' || name === 'npm-shrinkwrap.json')) checkLockfile(file, flag);
+  const lines = addedLines(file);
+  if (lines === null) flag('binary-file', 'warn', change, 'git treats this file as binary, so its content was not scanned and cannot be read as text');
+  else scanLines(lines, (line) => ({ file: visible(file.path), line }), flags);
+}
+
+// The hidden-character and reviewer-text checks over text that is not a file: [source, text] pairs.
+function scanTexts(texts, flags) {
+  for (const [source, text] of texts) {
+    const lines = String(text || '').split('\n').map((line) => ({ text: line }));
+    scanLines(lines, () => ({ file: null, source }), flags);
+  }
+}
+
+function listCommits(range) {
+  // Why: split on NUL only, five fields a commit. A commit message can hold any other separator, and a signature
+  // check would print in front of the id.
+  const tokens = git(['log', '-z', '--reverse', '--no-show-signature', '--format=%H%x00%P%x00%an%x00%aI%x00%B', range]).split('\0');
+  const commits = [];
+  for (let i = 0; i + 1 < tokens.length; i += 5) {
+    const [sha, parents, author, date, message] = tokens.slice(i, i + 5);
+    if (!SHA.test(sha) || message === undefined) throw new Error('The commit list of the PR could not be read.');
+    commits.push({ sha, author: clip(author, 100), date, subject: clip(firstLine(message), 120), merge: parents.includes(' '), message });
+  }
+  return commits;
+}
+
+// Paths some commit of the range touched that the final diff no longer shows: added, then taken out again.
+function touchedThenReverted(mergeBase, head, files) {
+  const final = new Set(files.flatMap((f) => [f.path, f.oldPath]));
+  const touched = git(['log', '--format=', '--name-only', '-z', '--no-renames', `${mergeBase}..${head}`])
+    .split('\0').map((p) => p.replace(/^\n+/, '')).filter(Boolean);
+  return [...new Set(touched)].filter((p) => !final.has(p)).map((p) => clip(p, 200));
+}
+
+function afterApproval(reviews, head, commits) {
+  // Why: anyone with a GitHub account can submit an approving review, so one from an account without push access is not counted.
+  const approvals = reviews.filter((r) => r && r.state === 'APPROVED' && r.authorCanPushToRepository === true && r.commit && SHA.test(r.commit.oid));
+  if (approvals.length === 0) return null;
+  const last = approvals.reduce((a, b) => (String(b.submittedAt) >= String(a.submittedAt) ? b : a));
+  // Why: an approved commit that is no longer an ancestor of the head was force-pushed away, so nothing in the PR was approved as it stands.
+  const kept = git(['merge-base', '--is-ancestor', last.commit.oid, head], true) !== null;
+  const later = kept ? git(['rev-list', `${last.commit.oid}..${head}`]).split('\n') : null;
   return {
-    sha: c.sha,
-    login: null,
-    authorName: truncate(c.authorName, 100),
-    authorEmailDomain: emailDomain(c.authorEmail),
-    committerEmailDomain: emailDomain(c.committerEmail),
-    authoredAt: c.authoredAt || null,
-    committedAt: c.committedAt || null,
-    verified: null,
-    subject: truncate(c.subject, 120),
-    maintainerMatch: null
+    by: login(last.author),
+    at: last.submittedAt,
+    commit: last.commit.oid,
+    rewritten: !kept,
+    commits: commits.filter((c) => later === null || later.includes(c.sha)).map((c) => `${c.sha.slice(0, 7)} ${c.subject}`)
   };
 }
 
-// PR mode only: H2 to H5 and the PR, commit, review and standing facts.
-function githubFacts(git, ctx, scan, riskMap, attempt, unavailable) {
-  const { pr, number } = ctx;
-  const maintainers = attempt('codeowners', 'CODEOWNERS', () => {
-    const codeowners = git.show(pr.base, 'CODEOWNERS') ?? git.show(pr.base, '.github/CODEOWNERS');
-    if (codeowners === null) unavailable.push('CODEOWNERS: not found on the base commit, so no maintainer matching');
-    return codeowners === null ? [] : github.parseCodeowners(codeowners);
-  }) || [];
-  const norm = attempt('github', 'GitHub facts', () => github.normalizePr(pr.raw, maintainers));
-  if (norm === null) {
-    return { pr: null, commits: [], reviews: null, standing: null, H2: null, H3: null, H4: null, H5: null };
-  }
-  unavailable.push(...norm.unavailable.map((u) => `${u}: not read from GitHub`));
-  const highPaths = scan.files.filter((f) => f.tier === 'HIGH').flatMap((f) => [f.path, f.oldPath]).filter(Boolean);
-  return {
-    pr: norm.pr,
-    commits: norm.commits,
-    reviews: norm.reviews,
-    standing: github.standingFacts(norm.standing, highPaths),
-    H2: attempt('H2', 'H2 force-pushes', () => github.inspectForcePushes(git, number, norm.forcePushes, pr.base, pr.fetchUrl, riskMap, scan)),
-    H3: attempt('H3', 'H3 commits after approval', () => github.commitsAfterApproval(git, pr.head, norm.commits, norm.reviews)),
-    H4: attempt('H4', 'H4 identity', () => github.identityFacts(norm.pr, norm.commits)),
-    H5: attempt('H5', 'H5 author standing', () => github.earlierClosed(norm.standing, highPaths))
-  };
-}
-
-function collect(git, ctx) {
-  const { range, pr } = ctx;
-  const riskMap = loadRiskMap();
-  const unavailable = [];
-  const failedSteps = [];
-  // A step that throws (other than Stop) is recorded as failed and the run goes on. The facts get a fixed
-  // reason, so they stay byte-identical and free of local paths; the real error goes to stderr.
-  const attempt = (step, what, fn) => {
-    try {
-      return fn();
-    } catch (error) {
-      if (error instanceof Stop) throw error;
-      unavailable.push(`${what}: the step failed`);
-      if (!failedSteps.includes(step)) failedSteps.push(step);
-      process.stderr.write(`${visible(`${what} failed: ${firstLine(error)}`)}\n`);
-      return null;
+const QUERY = `query($number: Int!) {
+  repository(owner: "asyncapi", name: "generator") {
+    pullRequest(number: $number) {
+      number title body url state isCrossRepository baseRefOid headRefOid authorAssociation
+      author { login }
+      reviews(last: 100, states: [APPROVED]) { nodes { state submittedAt authorCanPushToRepository author { login } commit { oid } } }
+      timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 100) {
+        nodes { ... on HeadRefForcePushedEvent { createdAt actor { login } beforeCommit { oid } afterCommit { oid } } }
+      }
     }
-  };
-
-  const commits = listCommits(git, range.mergeBase, range.head);
-  const title = pr && typeof pr.raw.graphql.title === 'string' ? pr.raw.graphql.title : null;
-  const body = pr && typeof pr.raw.graphql.body === 'string' ? pr.raw.graphql.body : null;
-  const text = { title, body, commitMessages: commits.map((c) => ({ sha: c.sha, message: c.message })) };
-  const scan = scanRange(git, range.mergeBase, range.head, riskMap, text);
-
-  const headDate = git.run(['log', '-1', '--format=%cI', range.head]).trim();
-  const H1 = attempt('H1', 'H1 transient content', () => transient(git, commits, riskMap, scan));
-  const H6 = attempt('H6', 'H6 removed code origins', () => removedOrigins(git, range.mergeBase, scan.files, headDate));
-  const H7 = attempt('H7', 'H7 re-introduction', () => reintroduced(git, range.mergeBase, scan.files, scan.flags));
-
-  let gf;
-  if (pr) {
-    gf = githubFacts(git, ctx, scan, riskMap, attempt, unavailable);
-  } else {
-    unavailable.push(LOCAL_NOTE);
-    gf = { pr: null, commits: commits.map(localCommit), reviews: null, standing: null, H2: null, H3: null, H4: null, H5: null };
   }
-  const blast = attempt('blast', 'blast radius', () => blastRadius(git, range.head, scan.files, riskMap));
+}`;
 
-  const facts = {
-    schema: 1,
-    mode: pr ? 'pr' : 'local',
-    pr: gf.pr,
-    range: { base: range.base, head: range.head, mergeBase: range.mergeBase },
-    selfCheck: ctx.selfCheck,
-    commits: gf.commits,
-    reviews: gf.reviews,
-    standing: gf.standing,
-    files: scan.files.map((f) => ({
-      path: f.path, oldPath: f.oldPath, status: f.status, oldMode: f.oldMode, newMode: f.newMode, baseBlob: f.oldBlob, headBlob: f.newBlob,
-      added: f.added, deleted: f.deleted, binary: f.binary, contexts: f.contexts, tier: f.tier
-    })),
-    flags: scan.flags,
-    history: { H1, H2: gf.H2, H3: gf.H3, H4: gf.H4, H5: gf.H5, H6, H7 },
-    blast,
-    unavailable,
-    failedSteps,
-    partial: failedSteps.length > 0,
-    depth: null,
-    runSafety: null
-  };
-  facts.depth = depthOf(facts);
-  facts.runSafety = runSafetyOf(facts);
-  return facts;
+// Reads the PR from GitHub and fetches its head and base into private refs. No branch, no checkout.
+function fetchPr(number) {
+  const data = JSON.parse(run('gh', ['api', 'graphql', '-f', `query=${QUERY}`, '-F', `number=${number}`])).data;
+  const pr = data && data.repository && data.repository.pullRequest;
+  if (!pr || !SHA.test(String(pr.baseRefOid)) || !SHA.test(String(pr.headRefOid))) throw new Error(`PR #${number} not found on asyncapi/generator.`);
+  const refs = refsOf(number);
+  // Why: fetched by the ids GitHub reported, so a push made during the run cannot change what is read.
+  git(['fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', UPSTREAM, `+${pr.headRefOid}:${refs}/head`, `+${pr.baseRefOid}:${refs}/base`]);
+  return pr;
 }
 
-function summary(facts, key) {
+function collect(pr) {
+  const base = pr.baseRefOid;
+  const head = pr.headRefOid;
+  const mergeBase = (git(['merge-base', base, head], true) || '').trim();
+  if (mergeBase === '') throw new Error('The PR shares no history with its base branch.');
+  const files = changedFiles(mergeBase, head);
+  const commits = listCommits(`${mergeBase}..${head}`);
+
+  const flags = [];
+  for (const file of files) checkFile(file, flags);
+  scanTexts([['pr-title', pr.title], ['pr-body', pr.body], ...commits.map((c) => [`commit:${c.sha.slice(0, 7)}`, c.message])], flags);
+  flags.sort((a, b) => (a.severity === 'block' ? 0 : 1) - (b.severity === 'block' ? 0 : 1));
+  // Listed only: the head a force-push replaced is not fetched or read.
+  const forcePushes = nodes(pr.timelineItems).map((e) => ({
+    at: e.createdAt,
+    by: login(e.actor),
+    before: oid(e.beforeCommit),
+    after: oid(e.afterCommit)
+  }));
+
+  let runSafety = 'OK TO RUN';
+  if (flags.length > 0 || files.some((f) => f.risk === 'high')) runSafety = 'RUN WITH CARE';
+  if (flags.some((f) => f.severity === 'block')) runSafety = 'DO NOT RUN';
+  return {
+    pr: {
+      number: pr.number,
+      url: pr.url,
+      state: pr.state,
+      author: login(pr.author),
+      association: pr.authorAssociation,
+      fork: Boolean(pr.isCrossRepository),
+      title: clip(pr.title || '', 200),
+      body: clip(pr.body || '', 2000)
+    },
+    range: { base, head, mergeBase },
+    runSafety,
+    flags,
+    history: {
+      forcePushes,
+      afterApproval: afterApproval(nodes(pr.reviews), head, commits),
+      touchedThenReverted: touchedThenReverted(mergeBase, head, files)
+    },
+    commits: commits.map(({ message, ...rest }) => rest),
+    files: files.map((f) => ({ ...f, path: visible(f.path), oldPath: f.oldPath && visible(f.oldPath) }))
+  };
+}
+
+// An array entry is written on one line (a flag, a file, a commit), so a large PR can be read in a few parts.
+function serialize(value, pad = '') {
+  const inner = `${pad}  `;
+  if (Array.isArray(value) && value.length > 0) {
+    return `[\n${value.map((entry) => inner + JSON.stringify(entry)).join(',\n')}\n${pad}]`;
+  }
+  const fields = isObject(value) ? Object.entries(value).filter(([, entry]) => entry !== undefined) : [];
+  if (fields.length > 0) {
+    return `{\n${fields.map(([key, entry]) => `${inner}${JSON.stringify(key)}: ${serialize(entry, inner)}`).join(',\n')}\n${pad}}`;
+  }
+  return JSON.stringify(value);
+}
+
+const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+
+function clean(number, dir) {
+  const refs = git(['for-each-ref', '--format=%(refname)', `${refsOf(number)}/`]).split('\n').filter(Boolean);
+  for (const ref of refs) git(['update-ref', '-d', ref]);
+  fs.rmSync(dir, { recursive: true, force: true });
+  print({ removed: { refs, work_dir: dir } });
+}
+
+function review(number, dir) {
+  const facts = collect(fetchPr(number));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(`${dir}/facts.json`, `${serialize(facts)}\n`);
+
   const count = (list, field, values) => Object.fromEntries(values.map((v) => [v, list.filter((x) => x[field] === v).length]));
-  const dir = `${ROOT}/${key}`;
-  return {
-    work_dir: dir,
+  print({
     facts_file: `${dir}/facts.json`,
-    report_file: `${dir}/report.md`,
-    depth: facts.depth,
-    run_safety: facts.runSafety.verdict,
-    flags: count(facts.flags, 'severity', ['block', 'warn', 'info']),
-    files: count(facts.files, 'tier', ['HIGH', 'MEDIUM', 'LOW']),
-    partial: facts.partial
-  };
-}
-
-// An exit 1 or 2 must not leave the facts or report of an earlier run looking current.
-function dropStaleOutput(key) {
-  for (const name of ['facts.json', 'report.md']) fs.rmSync(path.join(workDir(key), name), { force: true });
+    run_safety: facts.runSafety,
+    flags: count(facts.flags, 'severity', ['block', 'warn']),
+    files: count(facts.files, 'risk', ['high', 'code', 'docs']),
+    force_pushes: facts.history.forcePushes.length
+  });
 }
 
 function main(argv) {
-  const git = createGit(process.cwd());
-  checkRoot(git);
-  const args = parseArgs(argv);
-  if (args.mode === 'clean') return clean(git, args.target);
-
-  let pr = null;
-  let base;
-  let head;
-  let key;
-  if (args.mode === 'pr') {
-    key = `pr-${args.number}`;
-    dropStaleOutput(key);
-    pr = collectPr(git, args.number);
-    ({ base, head } = pr);
-  } else {
-    base = git.rev(args.base);
-    head = git.rev(args.head);
-    key = `local-${head.slice(0, 7)}`;
-    dropStaleOutput(key);
-  }
-  const mergeBase = git.mergeBase(base, head);
-  if (mergeBase === null) throw new Stop('The two commits share no history.');
-
-  const check = selfCheck(git, pr ? base : mergeBase);
-  if (!check.ok && !args.ack) {
-    print({ self_check: check });
-    return 2;
-  }
-
-  const facts = collect(git, { range: { base, head, mergeBase }, pr, number: args.number, selfCheck: check });
-  writeFile(path.join(workDir(key), 'facts.json'), serialize(facts));
-  print(summary(facts, key));
-  return 0;
+  if (!fs.existsSync('.git')) throw new Error('Run this from the repository root.');
+  const cleaning = argv[0] === '--clean';
+  const target = String(argv[cleaning ? 1 : 0] || '');
+  const number = Number((/^\d+$/).test(target) ? target : (target.match(PR_URL) || [])[1]);
+  if (argv.length !== (cleaning ? 2 : 1) || !Number.isSafeInteger(number) || number < 1) throw new Error(USAGE);
+  const dir = `${ROOT}/pr-${number}`;
+  if (cleaning) clean(number, dir);
+  else review(number, dir);
 }
 
 try {
-  process.exitCode = main(process.argv.slice(2));
+  main(process.argv.slice(2));
 } catch (error) {
-  const message = error instanceof Stop ? error.message : `review.js failed: ${firstLine(error)}`;
-  process.stderr.write(`${visible(message.split('\n')[0])}\n`);
+  process.stderr.write(`${visible(firstLine(error.message))}\n`);
   process.exitCode = 1;
 }

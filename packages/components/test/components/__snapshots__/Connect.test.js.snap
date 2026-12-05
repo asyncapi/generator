@@ -133,16 +133,42 @@ exports[`Testing of Connect function render python Connect method 1`] = `
       # connection gets its own stop event and app, captured by its worker
       # thread below, so a worker from an earlier connection keeps its own
       # (set) event and exits instead of running against this connection.
+      # Only close the previous app when its socket is actually connected:
+      # closing mid-handshake severs the app's socket reference while the
+      # handshake still completes, orphaning the connection. A worker
+      # retired mid-handshake is shut down by the on_open guard below.
       self._stop_event.set()
       if self.ws_app:
-          self.ws_app.close()
+          previous_sock = getattr(self.ws_app, \\"sock\\", None)
+          if previous_sock is not None and previous_sock.connected:
+              self.ws_app.close()
       stop_event = threading.Event()
       self._stop_event = stop_event
       ssl_opts = {\\"ca_certs\\": certifi.where()}
+
+      # Guard the callbacks with this connection's stop event. A worker
+      # can be retired after its final stop check but before run_forever
+      # opens the socket; run_forever would then connect anyway, leaving
+      # an orphaned connection that close() can no longer reach (it
+      # targets the replacement app). Clearing keep_running in on_open
+      # makes the read loop return at once, so run_forever's teardown
+      # closes the socket cleanly; the on_message guard keeps a retiring
+      # connection from delivering messages meanwhile.
+      def on_open(ws):
+          if stop_event.is_set():
+              ws.keep_running = False
+              return
+          self.on_open(ws)
+
+      def on_message(ws, message):
+          if stop_event.is_set():
+              return
+          self.on_message(ws, message)
+
       ws_app = websocket.WebSocketApp(
           self.url,
-          on_open=self.on_open,
-          on_message=self.on_message,
+          on_open=on_open,
+          on_message=on_message,
           on_error=self.on_error,
           on_close=self.on_close
       )
@@ -157,6 +183,8 @@ exports[`Testing of Connect function render python Connect method 1`] = `
               try:
                   retry += 1
                   print(\\"Starting WebSocket thread...\\")
+                  if stop_event.is_set():
+                      break
                   ws_app.run_forever(sslopt=ssl_opts)
               except Exception as e:
                   print(f\\"Exception in WebSocket thread: {e}\\")  # Print full error details

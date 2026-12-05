@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: update-generator-docs-website
+  cancel-in-progress: false
+
 jobs:
   Make-PR:
     name: Make PR on website repository with updated latest generator documentation
@@ -20,6 +24,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: generator
+          ref: master
           persist-credentials: false
 
       - name: Checkout Another repository
@@ -35,32 +40,87 @@ jobs:
         run: |
           git config user.name asyncapi-bot
           git config user.email info@asyncapi.io
-      - name: Create branch
-        working-directory: ./website
-        env:
-          SHA: ${{ github.sha }}
+      - name: Prepare generator documentation
+        working-directory: ./generator/apps/generator/docs
         run: |
-          git checkout -b "update-generator-docs-${SHA}"
-      - name: Copy generator folder from Current Repo to Another
-        working-directory: ./website
-        run: |
-          rm -r ./markdown/docs/tools/generator
-          mkdir -p ./markdown/docs/tools/generator
-          rm ../generator/apps/generator/docs/README.md
-          rm -r ../generator/apps/generator/docs/jsdoc2md-handlebars
-          printf "%s\ntitle: Generator\nweight: 3\n%s" "---" "---"> ../generator/apps/generator/docs/_section.md
-          mv ../generator/apps/generator/docs/*.md ./markdown/docs/tools/generator
-      - name: Commit and push
+          rm README.md
+          rm -r jsdoc2md-handlebars
+          printf "%s\ntitle: Generator\nweight: 3\n%s" "---" "---" > _section.md
+      - name: Synchronize documentation PR
         working-directory: ./website
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
-          git add .
-          git commit -m "docs(generator): update latest generator docs"
-          git push "https://${GH_TOKEN}@github.com/asyncapi/website"
-      - name: Create PR
-        working-directory: ./website
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          gh pr create --title "docs(generator): update latest generator documentation" --body "Updated generator documentation is available and this PR introduces update to generator folder on the website" --head "update-generator-docs-${{ github.sha }}"
+          set -euo pipefail
+          repo=asyncapi/website
+          remote="https://${GH_TOKEN}@github.com/${repo}"
+          docs=markdown/docs/tools/generator
+          source_sha=$(git -C ../generator rev-parse HEAD)
+
+          # Website automation can merge or update the PR while this job runs.
+          for attempt in 1 2 3; do
+            git fetch --no-tags "$remote" refs/heads/master
+            base=$(git rev-parse FETCH_HEAD)
+            prs=$(gh api --paginate "repos/${repo}/pulls?state=open&base=master&per_page=100" \
+              --jq '.[] | select(.user.login == "asyncapi-bot" and .head.repo.full_name == "asyncapi/website" and (.head.ref | startswith("update-generator-docs-"))) | [.number, .head.ref] | @tsv')
+            pr=""
+            if [[ -n "$prs" ]]; then
+              if [[ "$prs" == *$'\n'* ]]; then
+                echo "Multiple generator documentation PRs already exist; resolve them before synchronizing." >&2
+                exit 1
+              fi
+              IFS=$'\t' read -r pr branch <<< "$prs"
+              if ! git fetch --no-tags "$remote" "refs/heads/${branch}"; then
+                continue
+              fi
+              git checkout -B "$branch" FETCH_HEAD
+            else
+              branch="update-generator-docs-${source_sha}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${attempt}"
+              git checkout -B "$branch" "$base"
+            fi
+
+            rm -rf "$docs"
+            mkdir -p "$docs"
+            cp ../generator/apps/generator/docs/*.md "$docs/"
+            git add -- "$docs"
+
+            # No PR is needed when Website master already contains the snapshot.
+            if [[ -z "$pr" ]] && git diff --cached --quiet "$base" -- "$docs"; then
+              echo "Website documentation is already up to date."
+              exit 0
+            fi
+
+            if ! git diff --cached --quiet; then
+              git commit -m "docs(generator): update latest generator docs"
+              if ! git push "$remote" "HEAD:refs/heads/${branch}"; then
+                continue
+              fi
+            fi
+
+            if [[ -z "$pr" ]]; then
+              gh pr create --repo "$repo" --base master --head "$branch" \
+                --title "docs(generator): update latest generator documentation" \
+                --body "Updated generator documentation is available and this PR introduces update to generator folder on the website"
+              exit 0
+            fi
+
+            state=$(gh pr view "$pr" --repo "$repo" --json state --jq .state)
+            if [[ "$state" == MERGED ]]; then
+              continue
+            fi
+            if [[ "$state" != OPEN ]]; then
+              echo "Documentation PR #${pr} was closed during synchronization." >&2
+              exit 1
+            fi
+
+            if git diff --quiet "$base" -- "$docs"; then
+              # A reverted source snapshot can make the existing PR redundant.
+              if ! gh pr close "$pr" --repo "$repo"; then
+                continue
+              fi
+              continue
+            fi
+            exit 0
+          done
+          echo "Website documentation synchronization did not settle after three attempts." >&2
+          exit 1

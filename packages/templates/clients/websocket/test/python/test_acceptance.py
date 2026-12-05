@@ -259,3 +259,95 @@ def test_hoppscotch_client_rapid_reconnect_leaves_no_orphans():
             client.close()
             server.shutdown()
             server_thread.join(timeout=5)
+
+def test_hoppscotch_client_retired_mid_handshake_closes_cleanly():
+    # Deterministic version of the rapid-reconnect race: pause the
+    # second handshake on the server, retire that connection while its
+    # handshake is still in flight, then release the handshake. The
+    # retired worker must shut its connection down (not orphan it),
+    # and the replacement connection must keep working.
+    connections = []
+    active = []
+    lock = threading.Lock()
+    handshake_count = 0
+    handshake_paused = threading.Event()
+    release_handshake = threading.Event()
+
+    def process_request(connection, request):
+        nonlocal handshake_count
+        with lock:
+            handshake_count += 1
+            count = handshake_count
+        if count == 2:
+            handshake_paused.set()
+            release_handshake.wait(timeout=10)
+        return None
+
+    def handler(websocket):
+        with lock:
+            connections.append(websocket)
+            active.append(websocket)
+        try:
+            for message in websocket:
+                websocket.send(message)
+        finally:
+            with lock:
+                active.remove(websocket)
+
+    def wait_until(predicate, timeout=10):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.1)
+        return predicate()
+
+    with serve(handler, "127.0.0.1", 0, process_request=process_request) as server:
+        port = server.socket.getsockname()[1]
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        client = HoppscotchEchoWebSocketClient(f"ws://127.0.0.1:{port}")
+        received_messages = []
+        client.register_message_handler(received_messages.append)
+
+        try:
+            client.connect()
+            assert wait_until(lambda: len(active) == 1), \
+                "Client did not establish the first connection"
+
+            client.close()
+            assert wait_until(lambda: len(active) == 0), \
+                "Server did not observe the client disconnecting"
+
+            # Second connect: its handshake pauses inside
+            # process_request, so the worker is deterministically
+            # mid-handshake when we retire it.
+            client.connect()
+            assert handshake_paused.wait(timeout=10), \
+                "Second handshake did not reach the barrier"
+
+            client.close()
+            client.connect()
+
+            release_handshake.set()
+
+            # The retired handshake completes and must close itself;
+            # only the replacement connection stays live.
+            assert wait_until(lambda: len(connections) == 3), \
+                "Retired handshake did not complete after release"
+            assert wait_until(lambda: len(active) == 1), \
+                "Retired mid-handshake connection was not closed"
+
+            client.send_echo_message("mid-handshake-retire-check")
+            assert wait_until(lambda: "mid-handshake-retire-check" in received_messages), \
+                "Replacement connection did not echo after mid-handshake retire"
+
+            client.close()
+            assert wait_until(lambda: len(active) == 0), \
+                "Server did not observe the final disconnect"
+        finally:
+            release_handshake.set()
+            client.close()
+            server.shutdown()
+            server_thread.join(timeout=5)

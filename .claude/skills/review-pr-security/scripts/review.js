@@ -27,7 +27,11 @@ const WORKFLOW = /^\.github\/(workflows|actions)\//i;
 
 const REGISTRY = 'https://registry.npmjs.org/';
 // The fields of a lockfile entry that decide what npm puts in its folder.
-const SOURCE_FIELDS = ['resolved', 'name', 'link'];
+const SOURCE_FIELDS = ['resolved', 'name', 'version', 'link'];
+// Why: npm fetches an entry with no `resolved` as `<name>@<version>`, and only a plain version there is certain to
+// mean a version of that package on the registry. A URL, a repository, an alias or a tag does not match.
+const PLAIN_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'];
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides'];
 // Why: a version, range or tag holds none of these, and every other kind of spec npm accepts does: a URL, a git
 // host, an alias, a path or a tarball name. Listing the other kinds by prefix missed case variants and bare paths.
@@ -196,37 +200,62 @@ const normalUrl = (text) => {
   }
 };
 
+const OTHER_PACKAGE = 'this entry installs the tarball of a different package under this name, as an npm alias does';
+
+// A lockfile entry under node_modules with no `resolved`. `name` is the package its key names.
+function checkUnresolved(key, name, entry, flag) {
+  // Why: with no `resolved`, npm fetches the entry's `name` at its `version`, and only falls back to the folder
+  // name when there is no `name` (arborist reify.js, #extractOrLink). A missing `resolved` alone is not flagged:
+  // most entries of this repository's lockfile have none, and npm then fetches the package the key names.
+  if (entry.name !== undefined && entry.name !== name) {
+    flag('lockfile-name', 'block', `${key}: name ${JSON.stringify(entry.name)}`, OTHER_PACKAGE);
+  }
+  // Why: an entry with no `version` is not fetched at all, so only a `version` that is present is checked.
+  if (entry.version !== undefined && !(typeof entry.version === 'string' && PLAIN_VERSION.test(entry.version))) {
+    flag('lockfile-source', 'block', `${key}: version ${JSON.stringify(entry.version)}`, 'with no `resolved`, npm fetches this entry by its `version`, and this one is not a plain version: it can name a URL, a repository or another package');
+  }
+}
+
 // What a new or changed lockfile entry puts in its folder: a link, or a package fetched by `resolved` or by name.
 function checkLockSource(key, entry, flag) {
   const at = key.lastIndexOf('node_modules/');
   const name = at === -1 ? null : key.slice(at + 'node_modules/'.length);
-  const otherPackage = 'this entry installs the tarball of a different package under this name, as an npm alias does';
+  const source = (evidence, why) => flag('lockfile-source', 'block', `${key}: ${evidence}`, why);
   if (entry.link === true) {
     flag('lockfile-link', 'block', `${key} -> ${entry.resolved}`, 'npm links this name to a folder instead of installing a package from the registry, as it does for a workspace');
     return;
   }
+  if (entry.resolved === undefined) {
+    if (name !== null) checkUnresolved(key, name, entry, flag);
+    return;
+  }
+  // Why: npm reads a URL out of a `resolved` that is an object (npm-package-arg takes its `raw`), so a value that
+  // is not a string is not the same as no `resolved`.
   if (typeof entry.resolved !== 'string') {
-    // Why: with no `resolved`, npm fetches the entry's `name` at its `version`, and only falls back to the folder
-    // name when there is no `name` (arborist reify.js, #extractOrLink). A missing `resolved` alone is not flagged:
-    // most entries of this repository's lockfile have none, and npm then fetches the package the key names.
-    if (name !== null && entry.name !== undefined && entry.name !== name) {
-      flag('lockfile-name', 'block', `${key}: name ${JSON.stringify(entry.name)}`, otherPackage);
-    }
+    source(`resolved ${JSON.stringify(entry.resolved)}`, 'this `resolved` is not a string, and npm can still read an address to fetch out of it');
     return;
   }
   const href = normalUrl(entry.resolved);
   if (href === null || !href.startsWith(REGISTRY)) {
-    flag('lockfile-source', 'block', `${key}: ${entry.resolved}`, 'this package is fetched from somewhere other than the npm registry');
+    source(entry.resolved, 'this package is fetched from somewhere other than the npm registry');
     return;
   }
   // Why: npm fetches the normal form of the URL, so a `..` in the text points at another package's tarball. The
   // name is compared on the normal form, and a URL written any other way than npm writes it is flagged as well.
-  if (href !== entry.resolved) {
-    flag('lockfile-source', 'block', `${key}: ${entry.resolved}`, 'this URL is not in its normal form, so npm fetches a different address from the one written');
-  }
+  if (href !== entry.resolved) source(entry.resolved, 'this URL is not in its normal form, so npm fetches a different address from the one written');
   // Why: npm installs the tarball `resolved` names into the folder the key names and does not compare the two.
   // With a `resolved`, the entry's `name` field plays no part in what is fetched.
-  if (name === null || !href.startsWith(`${REGISTRY}${name}/-/`)) flag('lockfile-name', 'block', `${key}: ${href}`, otherPackage);
+  if (name === null || !href.startsWith(`${REGISTRY}${name}/-/`)) flag('lockfile-name', 'block', `${key}: ${href}`, OTHER_PACKAGE);
+}
+
+// What makes npm run a script when it installs a lockfile entry, as text, or '' for nothing.
+// Why: npm takes the entry as the package's manifest (arborist load-virtual.js, `pkg: sw`), so a `scripts` object
+// in the entry runs on install, and it tests `hasInstallScript` for truth, not for `true` (node.js, rebuild.js).
+function installScripts(entry) {
+  const scripts = isObject(entry.scripts) ? entry.scripts : {};
+  const found = INSTALL_SCRIPTS.filter((name) => scripts[name]).map((name) => `${name}: ${scripts[name]}`);
+  if (entry.hasInstallScript) found.unshift('hasInstallScript');
+  return found.join(', ');
 }
 
 function checkLockfile(file, flag) {
@@ -244,8 +273,9 @@ function checkLockfile(file, flag) {
     if (old && old.version === entry.version && old.integrity !== entry.integrity) {
       flag('lockfile-integrity', 'block', `${key}@${entry.version}`, 'the package contents changed while its name and version stayed the same');
     }
-    if (entry.hasInstallScript === true && !(old && old.hasInstallScript === true)) {
-      flag('lockfile-install-script', 'block', key, 'this package runs a script when it is installed');
+    const runs = installScripts(entry);
+    if (runs !== '' && !(old && installScripts(old) === runs)) {
+      flag('lockfile-install-script', 'block', `${key}: ${runs}`, 'npm runs a script when it installs this package');
     }
   }
 }
@@ -303,7 +333,10 @@ function listCommits(range) {
 // Paths some commit of the range touched that the final diff no longer shows: added, then taken out again.
 function touchedThenReverted(mergeBase, head, files) {
   const final = new Set(files.flatMap((f) => [f.path, f.oldPath]));
-  const touched = git(['log', '--format=', '--name-only', '-z', '--no-renames', `${mergeBase}..${head}`])
+  // Why: `git log` lists no files for a merge commit unless told how to diff it. The combined form lists only the
+  // paths the merge itself changed, not the ones it brought in from the base branch. A signature check would print
+  // in front of a commit's first path.
+  const touched = git(['log', '--format=', '--name-only', '-z', '--no-renames', '--no-show-signature', '--diff-merges=combined', `${mergeBase}..${head}`])
     .split('\0').map((p) => p.replace(/^\n+/, '')).filter(Boolean);
   return [...new Set(touched)].filter((p) => !final.has(p)).map((p) => clip(p, 200));
 }

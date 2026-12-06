@@ -128,11 +128,11 @@ If the maintainer keeps them, say that the PR's objects stay in the repository u
 |---|---|---|
 | `lifecycle-script` | block | A `package.json` script that npm runs on its own (`install`, `prepare`, `dependencies`, `pre*`, `post*`) was added or changed |
 | `non-registry-dependency` | block | A dependency or override is now something other than a version, range or tag: a URL, git repository, path, tarball or alias |
-| `lockfile-source` | block | A lockfile entry is fetched from somewhere other than registry.npmjs.org, or its URL is not in normal form (a `..`, an escape, an upper-case host), so npm fetches a different address from the one written |
+| `lockfile-source` | block | A lockfile entry is fetched from somewhere other than registry.npmjs.org, or its URL is not in normal form (a `..`, an escape, an upper-case host), so npm fetches a different address from the one written. Also an entry whose `resolved` is not a string, or that has no `resolved` and a `version` that is not a plain version (a URL, a repository, an alias): npm fetches what that value names |
 | `lockfile-name` | block | A lockfile entry fetches the tarball of a different package than the one its key names, through its `resolved` URL or, when it has none, through its `name`. A real npm alias gets this flag too |
 | `lockfile-link` | block | A lockfile entry became a link to a folder, or its link now points somewhere else. A new workspace gets this flag too |
 | `lockfile-integrity` | block | A lockfile entry's `integrity` changed while name and version stayed |
-| `lockfile-install-script` | block | A lockfile entry gained `hasInstallScript` |
+| `lockfile-install-script` | block | A lockfile entry gained `hasInstallScript`, or holds a `scripts` object with `preinstall`, `install`, `postinstall` or `prepare`, which npm runs as the package's own |
 | `unparsed-manifest` | block | A `package.json` or lockfile could not be parsed, so its checks did not run |
 | `npmrc` | block | An `.npmrc` was added or changed |
 | `binding-gyp` | block | A `binding.gyp` was added or changed: npm runs `node-gyp rebuild` on it during install |

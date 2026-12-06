@@ -165,6 +165,19 @@ function specs(section, prefix = '', out = {}) {
   return out;
 }
 
+// The dependencies of a manifest that are new or changed and are not a version, range or tag. `label` goes in
+// front of the evidence, to name a lockfile entry.
+function checkSpecs(before, after, label, flag) {
+  for (const section of DEPENDENCY_SECTIONS) {
+    const old = specs(before[section]);
+    for (const [name, spec] of Object.entries(specs(after[section]))) {
+      if (NON_REGISTRY_SPEC.test(spec.trim()) && !(Object.hasOwn(old, name) && old[name] === spec)) {
+        flag('non-registry-dependency', 'block', `${label}${section} ${name}: ${spec}`, 'this dependency comes from a URL, path, alias or repository instead of the npm registry');
+      }
+    }
+  }
+}
+
 function checkPackageJson(file, flag) {
   const before = readJson(file.baseBlob) || {};
   const after = readJson(file.headBlob);
@@ -182,14 +195,7 @@ function checkPackageJson(file, flag) {
       flag('lifecycle-script', 'block', `${name}: ${command}`, 'npm runs this script on its own, during install or around another command');
     }
   }
-  for (const section of DEPENDENCY_SECTIONS) {
-    const old = specs(before[section]);
-    for (const [name, spec] of Object.entries(specs(after[section]))) {
-      if (NON_REGISTRY_SPEC.test(spec.trim()) && !(Object.hasOwn(old, name) && old[name] === spec)) {
-        flag('non-registry-dependency', 'block', `${section} ${name}: ${spec}`, 'this dependency comes from a URL, path, alias or repository instead of the npm registry');
-      }
-    }
-  }
+  checkSpecs(before, after, '', flag);
 }
 
 const normalUrl = (text) => {
@@ -221,7 +227,8 @@ function checkLockSource(key, entry, flag) {
   const at = key.lastIndexOf('node_modules/');
   const name = at === -1 ? null : key.slice(at + 'node_modules/'.length);
   const source = (evidence, why) => flag('lockfile-source', 'block', `${key}: ${evidence}`, why);
-  if (entry.link === true) {
+  // Why: npm tests `link` for truth, not for `true` (arborist load-virtual.js).
+  if (entry.link) {
     flag('lockfile-link', 'block', `${key} -> ${entry.resolved}`, 'npm links this name to a folder instead of installing a package from the registry, as it does for a workspace');
     return;
   }
@@ -258,6 +265,21 @@ function installScripts(entry) {
   return found.join(', ');
 }
 
+// The checks on one lockfile entry. `old` is the entry under the same key before the PR, or null for a new one.
+function checkLockEntry(key, entry, old, flag) {
+  if (!(old && SOURCE_FIELDS.every((field) => old[field] === entry[field]))) checkLockSource(key, entry, flag);
+  if (old && old.version === entry.version && old.integrity !== entry.integrity) {
+    flag('lockfile-integrity', 'block', `${key}@${entry.version}`, 'the package contents changed while its name and version stayed the same');
+  }
+  // Why: `npm install` fetches a dependency of an entry from its spec when no entry satisfies it, so a spec in
+  // an entry's own dependency list is installed like one in a package.json. `npm ci` refuses such a lockfile.
+  checkSpecs(old || {}, entry, `${key || 'root'}: `, flag);
+  const runs = installScripts(entry);
+  if (runs !== '' && !(old && installScripts(old) === runs)) {
+    flag('lockfile-install-script', 'block', `${key}: ${runs}`, 'npm runs a script when it installs this package');
+  }
+}
+
 function checkLockfile(file, flag) {
   const before = readJson(file.baseBlob) || {};
   const after = readJson(file.headBlob);
@@ -269,14 +291,7 @@ function checkLockfile(file, flag) {
   for (const [key, entry] of Object.entries(after.packages)) {
     if (!isObject(entry)) continue;
     const old = Object.hasOwn(oldPackages, key) && isObject(oldPackages[key]) ? oldPackages[key] : null;
-    if (!(old && SOURCE_FIELDS.every((field) => old[field] === entry[field]))) checkLockSource(key, entry, flag);
-    if (old && old.version === entry.version && old.integrity !== entry.integrity) {
-      flag('lockfile-integrity', 'block', `${key}@${entry.version}`, 'the package contents changed while its name and version stayed the same');
-    }
-    const runs = installScripts(entry);
-    if (runs !== '' && !(old && installScripts(old) === runs)) {
-      flag('lockfile-install-script', 'block', `${key}: ${runs}`, 'npm runs a script when it installs this package');
-    }
+    checkLockEntry(key, entry, old, flag);
   }
 }
 

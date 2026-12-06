@@ -127,7 +127,7 @@ If the maintainer keeps them, say that the PR's objects stay in the repository u
 | Id | Severity | Meaning |
 |---|---|---|
 | `lifecycle-script` | block | A `package.json` script that npm runs on its own (`install`, `prepare`, `dependencies`, `pre*`, `post*`) was added or changed |
-| `non-registry-dependency` | block | A dependency or override is now something other than a version, range or tag: a URL, git repository, path, tarball or alias |
+| `non-registry-dependency` | block | A dependency or override is now something other than a version, range or tag: a URL, git repository, path, tarball or alias. Checked in a `package.json` and in the dependency lists of each lockfile entry, which `npm install` also installs from. A package that comes in with an alias of its own gets this flag too |
 | `lockfile-source` | block | A lockfile entry is fetched from somewhere other than registry.npmjs.org, or its URL is not in normal form (a `..`, an escape, an upper-case host), so npm fetches a different address from the one written. Also an entry whose `resolved` is not a string, or that has no `resolved` and a `version` that is not a plain version (a URL, a repository, an alias): npm fetches what that value names |
 | `lockfile-name` | block | A lockfile entry fetches the tarball of a different package than the one its key names, through its `resolved` URL or, when it has none, through its `name`. A real npm alias gets this flag too |
 | `lockfile-link` | block | A lockfile entry became a link to a folder, or its link now points somewhere else. A new workspace gets this flag too |

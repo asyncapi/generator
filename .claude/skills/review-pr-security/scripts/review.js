@@ -11,7 +11,9 @@ const ROOT = 'temp/review-pr-security';
 const USAGE = 'Usage: review.js [--clean] <PR number | PR URL>';
 const PR_URL = /^https:\/\/github\.com\/asyncapi\/generator\/pull\/(\d+)/;
 const SHA = /^[0-9a-f]{40}$/;
-const LINK_MODES = ['120000', '160000'];
+const SYMLINK = '120000';
+const SUBMODULE = '160000';
+const LINK_MODES = [SYMLINK, SUBMODULE];
 
 // Files that take effect on a maintainer machine or in CI before anyone reads the code.
 // Why: matched at any depth and in any case. Claude Code and git read these files in subfolders too, and a checkout
@@ -93,8 +95,13 @@ const git = (args, allowFail) => run('git', ['--no-pager', '-c', 'core.quotePath
 
 // One entry per changed file, from `git diff --raw -z`. A side the file is absent from has an all-zero id.
 function changedFiles(base, head) {
-  const tokens = git(['diff', '--raw', '-z', '--no-abbrev', '-M', base, head, '--']).split('\0');
-  const blob = (id) => ((/^0+$/).test(id) ? null : id);
+  // Why: `--ignore-submodules=none` is passed because a `diff.ignoreSubmodules` setting would leave a submodule out.
+  const tokens = git(['diff', '--raw', '-z', '--no-abbrev', '-M', '--ignore-submodules=none', base, head, '--']).split('\0');
+  // Why: the id of a submodule (mode 160000) names a commit in another repository, not a blob of this one.
+  const side = (mode, id) => {
+    const present = (/^0+$/).test(id) ? null : id;
+    return mode === SUBMODULE ? { blob: null, commit: present } : { blob: present };
+  };
   const files = [];
   for (let i = 0; i < tokens.length && tokens[i] !== '';) {
     const [oldMode, newMode, oldId, newId, status] = tokens[i++].slice(1).split(' ');
@@ -104,7 +111,9 @@ function changedFiles(base, head) {
     const link = LINK_MODES.includes(newMode);
     let risk = (/\.mdx?$/i).test(filePath) ? 'docs' : 'code';
     if (categories.length > 0 || link) risk = 'high';
-    files.push({ path: filePath, oldPath, status: status[0], oldMode, newMode, baseBlob: blob(oldId), headBlob: blob(newId), categories, risk });
+    const before = side(oldMode, oldId);
+    const after = side(newMode, newId);
+    files.push({ path: filePath, oldPath, status: status[0], oldMode, newMode, baseBlob: before.blob, headBlob: after.blob, baseCommit: before.commit, headCommit: after.commit, categories, risk });
   }
   return files;
 }
@@ -112,12 +121,15 @@ function changedFiles(base, head) {
 // The lines a file gains, with their line numbers, or null for a binary file. Read by blob id, so no file name
 // reaches a command line.
 function addedLines(file) {
-  if (file.headBlob === null || file.newMode === '160000') return [];
-  const patch = file.baseBlob === null || file.oldMode === '160000'
+  if (file.headBlob === null) return [];
+  // Why: `--inter-hunk-context=0` is passed because a `diff.interHunkContext` setting joins nearby hunks and prints
+  // the unchanged lines between them, which the line count below does not expect.
+  const patch = file.baseBlob === null
     ? null
-    : git(['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-U0', file.baseBlob, file.headBlob], true);
+    : git(['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-U0', '--inter-hunk-context=0', file.baseBlob, file.headBlob], true);
   if (patch === null) {
-    const text = git(['cat-file', 'blob', file.headBlob], true) || '';
+    // A failed read stops the review: read as empty, the file would pass every check unseen.
+    const text = git(['cat-file', 'blob', file.headBlob]);
     // Why: git's own test for a binary file, a NUL near the start. Bytes read as text hit the hidden-character check by chance.
     if (text.slice(0, 8000).includes('\0')) return null;
     return text.split('\n').map((line, i) => ({ line: i + 1, text: line }));
@@ -187,11 +199,15 @@ function checkPackageJson(file, flag) {
   }
   const oldScripts = isObject(before.scripts) ? before.scripts : {};
   const scripts = isObject(after.scripts) ? after.scripts : {};
-  for (const [name, command] of Object.entries(scripts)) {
+  // Whether npm runs the script `name` on its own, given the other scripts of its manifest.
+  const automatic = (name, all) => {
     const target = name.replace(/^(pre|post)/, '');
-    const automatic = ALWAYS_RUN_SCRIPTS.includes(name)
-      || (target !== name && (NPM_COMMANDS.includes(target) || Object.hasOwn(scripts, target)));
-    if (automatic && !(Object.hasOwn(oldScripts, name) && oldScripts[name] === command)) {
+    return ALWAYS_RUN_SCRIPTS.includes(name) || (target !== name && (NPM_COMMANDS.includes(target) || Object.hasOwn(all, target)));
+  };
+  for (const [name, command] of Object.entries(scripts)) {
+    // Why: a `pre` or `post` script whose text is unchanged still starts to run when the PR adds the script it wraps.
+    const asBefore = Object.hasOwn(oldScripts, name) && oldScripts[name] === command && automatic(name, oldScripts);
+    if (automatic(name, scripts) && !asBefore) {
       flag('lifecycle-script', 'block', `${name}: ${command}`, 'npm runs this script on its own, during install or around another command');
     }
   }
@@ -255,14 +271,14 @@ function checkLockSource(key, entry, flag) {
   if (name === null || !href.startsWith(`${REGISTRY}${name}/-/`)) flag('lockfile-name', 'block', `${key}: ${href}`, OTHER_PACKAGE);
 }
 
-// What makes npm run a script when it installs a lockfile entry, as text, or '' for nothing.
+// What makes npm run a script when it installs a lockfile entry, one text per field, or an empty list for nothing.
 // Why: npm takes the entry as the package's manifest (arborist load-virtual.js, `pkg: sw`), so a `scripts` object
 // in the entry runs on install, and it tests `hasInstallScript` for truth, not for `true` (node.js, rebuild.js).
 function installScripts(entry) {
   const scripts = isObject(entry.scripts) ? entry.scripts : {};
   const found = INSTALL_SCRIPTS.filter((name) => scripts[name]).map((name) => `${name}: ${scripts[name]}`);
   if (entry.hasInstallScript) found.unshift('hasInstallScript');
-  return found.join(', ');
+  return found;
 }
 
 // The checks on one lockfile entry. `old` is the entry under the same key before the PR, or null for a new one.
@@ -275,8 +291,9 @@ function checkLockEntry(key, entry, old, flag) {
   // an entry's own dependency list is installed like one in a package.json. `npm ci` refuses such a lockfile.
   checkSpecs(old || {}, entry, `${key || 'root'}: `, flag);
   const runs = installScripts(entry);
-  if (runs !== '' && !(old && installScripts(old) === runs)) {
-    flag('lockfile-install-script', 'block', `${key}: ${runs}`, 'npm runs a script when it installs this package');
+  // Why: compared as lists. Joined into one text, a single command that holds ", install: " reads as two scripts.
+  if (runs.length > 0 && !(old && JSON.stringify(installScripts(old)) === JSON.stringify(runs))) {
+    flag('lockfile-install-script', 'block', `${key}: ${runs.join(', ')}`, 'npm runs a script when it installs this package');
   }
 }
 
@@ -305,11 +322,16 @@ function checkConfig(file, change, flag) {
 
 function checkFile(file, flags) {
   const flag = (id, severity, evidence, why) => flags.push({ id, severity, file: visible(file.path), evidence: clip(evidence), why });
-  const name = file.path.slice(file.path.lastIndexOf('/') + 1).toLowerCase();
+  const baseName = (filePath) => filePath.slice(filePath.lastIndexOf('/') + 1).toLowerCase();
+  const name = baseName(file.path);
   const change = { A: 'added', D: 'deleted', R: 'renamed' }[file.status] || 'changed';
+  const moved = file.oldPath !== null;
 
-  if (LINK_MODES.includes(file.newMode) && (file.oldMode !== file.newMode || file.baseBlob !== file.headBlob)) {
-    flag('link', 'block', `mode ${file.oldMode} -> ${file.newMode}`, file.newMode === '120000'
+  // Why: a moved link is flagged with its content unchanged, because a relative target then leads somewhere else.
+  const retargeted = file.oldMode !== file.newMode || file.baseBlob !== file.headBlob || file.baseCommit !== file.headCommit;
+  if (LINK_MODES.includes(file.newMode) && (retargeted || moved)) {
+    const commit = file.newMode === SUBMODULE ? `, commit ${file.headCommit}` : '';
+    flag('link', 'block', `mode ${file.oldMode} -> ${file.newMode}${commit}${moved ? `, moved from ${file.oldPath}` : ''}`, file.newMode === SYMLINK
       ? 'a symbolic link can point a read or a write outside the repository'
       : 'a submodule pulls in code from another repository');
   }
@@ -317,8 +339,11 @@ function checkFile(file, flags) {
   if (name === 'binding.gyp' && file.headBlob !== null) flag('binding-gyp', 'block', change, 'npm runs node-gyp on this file during install, and a build file can run commands');
   checkConfig(file, change, flag);
   if (WORKFLOW.test(file.path)) flag('workflow', 'warn', change, 'this runs in CI, possibly with secrets and write access');
-  if (file.headBlob !== null && name === 'package.json') checkPackageJson(file, flag);
-  if (file.headBlob !== null && (name === 'package-lock.json' || name === 'npm-shrinkwrap.json')) checkLockfile(file, flag);
+  // Why: git pairs a renamed file with the file it was, often with the same content. A file that takes a manifest
+  // name it did not have is a new manifest to npm, so it is checked with nothing before it.
+  const manifest = moved && baseName(file.oldPath) !== name ? { ...file, baseBlob: null } : file;
+  if (file.headBlob !== null && name === 'package.json') checkPackageJson(manifest, flag);
+  if (file.headBlob !== null && (name === 'package-lock.json' || name === 'npm-shrinkwrap.json')) checkLockfile(manifest, flag);
   const lines = addedLines(file);
   if (lines === null) flag('binary-file', 'warn', change, 'git treats this file as binary, so its content was not scanned and cannot be read as text');
   else scanLines(lines, (line) => ({ file: visible(file.path), line }), flags);
@@ -348,10 +373,12 @@ function listCommits(range) {
 // Paths some commit of the range touched that the final diff no longer shows: added, then taken out again.
 function touchedThenReverted(mergeBase, head, files) {
   const final = new Set(files.flatMap((f) => [f.path, f.oldPath]));
-  // Why: `git log` lists no files for a merge commit unless told how to diff it. The combined form lists only the
-  // paths the merge itself changed, not the ones it brought in from the base branch. A signature check would print
-  // in front of a commit's first path.
-  const touched = git(['log', '--format=', '--name-only', '-z', '--no-renames', '--no-show-signature', '--diff-merges=combined', `${mergeBase}..${head}`])
+  // Why: `git log` lists no files for a merge commit unless told how to diff it. `remerge` does the merge again and
+  // lists the paths where the commit differs from it: what the merge itself changed, not what it brought in from
+  // the base branch. The combined form leaves out a path the merge took whole from one parent, and the first-parent
+  // form lists every file of the base branch. A signature check would print in front of a commit's first path, and
+  // a `diff.ignoreSubmodules` setting would leave a submodule out.
+  const touched = git(['log', '--format=', '--name-only', '-z', '--no-renames', '--no-show-signature', '--diff-merges=remerge', '--ignore-submodules=none', `${mergeBase}..${head}`])
     .split('\0').map((p) => p.replace(/^\n+/, '')).filter(Boolean);
   return [...new Set(touched)].filter((p) => !final.has(p)).map((p) => clip(p, 200));
 }
@@ -474,6 +501,7 @@ function review(number, dir) {
   const count = (list, field, values) => Object.fromEntries(values.map((v) => [v, list.filter((x) => x[field] === v).length]));
   print({
     facts_file: `${dir}/facts.json`,
+    head: facts.range.head,
     run_safety: facts.runSafety,
     flags: count(facts.flags, 'severity', ['block', 'warn']),
     files: count(facts.files, 'risk', ['high', 'code', 'docs']),

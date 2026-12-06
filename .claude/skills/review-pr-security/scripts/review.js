@@ -26,6 +26,8 @@ const CONFIG_CATEGORIES = ['agent', 'editor-git'];
 const WORKFLOW = /^\.github\/(workflows|actions)\//i;
 
 const REGISTRY = 'https://registry.npmjs.org/';
+// The fields of a lockfile entry that decide what npm puts in its folder.
+const SOURCE_FIELDS = ['resolved', 'name', 'link'];
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides'];
 // Why: a version, range or tag holds none of these, and every other kind of spec npm accepts does: a URL, a git
 // host, an alias, a path or a tarball name. Listing the other kinds by prefix missed case variants and bare paths.
@@ -186,16 +188,45 @@ function checkPackageJson(file, flag) {
   }
 }
 
-// Where a new or changed lockfile entry fetches its package from.
+const normalUrl = (text) => {
+  try {
+    return new URL(text).href;
+  } catch {
+    return null;
+  }
+};
+
+// What a new or changed lockfile entry puts in its folder: a link, or a package fetched by `resolved` or by name.
 function checkLockSource(key, entry, flag) {
   const at = key.lastIndexOf('node_modules/');
-  if (!entry.resolved.startsWith(REGISTRY)) {
-    flag('lockfile-source', 'block', `${key}: ${entry.resolved}`, 'this package is fetched from somewhere other than the npm registry');
-  // Why: npm installs the tarball `resolved` names into the folder the key names and does not compare the two.
-  // The entry's `name` field is not trusted: npm ci accepts one that points a dependency at another package.
-  } else if (at === -1 || !entry.resolved.startsWith(`${REGISTRY}${key.slice(at + 'node_modules/'.length)}/-/`)) {
-    flag('lockfile-name', 'block', `${key}: ${entry.resolved}`, 'this entry installs the tarball of a different package under this name, as an npm alias does');
+  const name = at === -1 ? null : key.slice(at + 'node_modules/'.length);
+  const otherPackage = 'this entry installs the tarball of a different package under this name, as an npm alias does';
+  if (entry.link === true) {
+    flag('lockfile-link', 'block', `${key} -> ${entry.resolved}`, 'npm links this name to a folder instead of installing a package from the registry, as it does for a workspace');
+    return;
   }
+  if (typeof entry.resolved !== 'string') {
+    // Why: with no `resolved`, npm fetches the entry's `name` at its `version`, and only falls back to the folder
+    // name when there is no `name` (arborist reify.js, #extractOrLink). A missing `resolved` alone is not flagged:
+    // most entries of this repository's lockfile have none, and npm then fetches the package the key names.
+    if (name !== null && entry.name !== undefined && entry.name !== name) {
+      flag('lockfile-name', 'block', `${key}: name ${JSON.stringify(entry.name)}`, otherPackage);
+    }
+    return;
+  }
+  const href = normalUrl(entry.resolved);
+  if (href === null || !href.startsWith(REGISTRY)) {
+    flag('lockfile-source', 'block', `${key}: ${entry.resolved}`, 'this package is fetched from somewhere other than the npm registry');
+    return;
+  }
+  // Why: npm fetches the normal form of the URL, so a `..` in the text points at another package's tarball. The
+  // name is compared on the normal form, and a URL written any other way than npm writes it is flagged as well.
+  if (href !== entry.resolved) {
+    flag('lockfile-source', 'block', `${key}: ${entry.resolved}`, 'this URL is not in its normal form, so npm fetches a different address from the one written');
+  }
+  // Why: npm installs the tarball `resolved` names into the folder the key names and does not compare the two.
+  // With a `resolved`, the entry's `name` field plays no part in what is fetched.
+  if (name === null || !href.startsWith(`${REGISTRY}${name}/-/`)) flag('lockfile-name', 'block', `${key}: ${href}`, otherPackage);
 }
 
 function checkLockfile(file, flag) {
@@ -209,7 +240,7 @@ function checkLockfile(file, flag) {
   for (const [key, entry] of Object.entries(after.packages)) {
     if (!isObject(entry)) continue;
     const old = Object.hasOwn(oldPackages, key) && isObject(oldPackages[key]) ? oldPackages[key] : null;
-    if (typeof entry.resolved === 'string' && entry.link !== true && !(old && old.resolved === entry.resolved)) checkLockSource(key, entry, flag);
+    if (!(old && SOURCE_FIELDS.every((field) => old[field] === entry[field]))) checkLockSource(key, entry, flag);
     if (old && old.version === entry.version && old.integrity !== entry.integrity) {
       flag('lockfile-integrity', 'block', `${key}@${entry.version}`, 'the package contents changed while its name and version stayed the same');
     }

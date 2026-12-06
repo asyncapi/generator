@@ -2,7 +2,7 @@
 //   node .claude/skills/review-pr-security/scripts/review.js <PR number | PR URL>
 //   node .claude/skills/review-pr-security/scripts/review.js --clean <PR number | PR URL>
 // Collects facts about a pull request from git objects and GitHub, without checking it out, and writes
-// temp/review-pr-security/pr-<number>/facts.json. Exit 0: summary on stdout. Exit 1: one line on stderr.
+// temp/review-pr-security/pr-<number>/run-<id>/facts.json. Exit 0: summary on stdout. Exit 1: one line on stderr.
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
@@ -378,8 +378,11 @@ function touchedThenReverted(mergeBase, head, files) {
   // the base branch. The combined form leaves out a path the merge took whole from one parent, and the first-parent
   // form lists every file of the base branch. A signature check would print in front of a commit's first path, and
   // a `diff.ignoreSubmodules` setting would leave a submodule out.
-  const touched = git(['log', '--format=', '--name-only', '-z', '--no-renames', '--no-show-signature', '--diff-merges=remerge', '--ignore-submodules=none', `${mergeBase}..${head}`])
+  const paths = (...which) => git(['log', '--format=', '--name-only', '-z', '--no-renames', '--no-show-signature', '--ignore-submodules=none', ...which, `${mergeBase}..${head}`])
     .split('\0').map((p) => p.replace(/^\n+/, '')).filter(Boolean);
+  // Why: git does not do a merge of more than two parents again. It prints a warning where the paths would be, so
+  // those merges are listed apart, against their first parent. That also lists what the other parents brought in.
+  const touched = [...paths('--max-parents=2', '--diff-merges=remerge'), ...paths('--min-parents=3', '--diff-merges=first-parent')];
   return [...new Set(touched)].filter((p) => !final.has(p)).map((p) => clip(p, 200));
 }
 
@@ -496,12 +499,13 @@ function clean(number, dir) {
 function review(number, dir) {
   const facts = collect(fetchPr(number));
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(`${dir}/facts.json`, `${serialize(facts)}\n`);
+  // Why: a folder of its own for each run, so a second review of the same PR cannot replace the facts of this one.
+  const factsFile = `${fs.mkdtempSync(`${dir}/run-`).replaceAll('\\', '/')}/facts.json`;
+  fs.writeFileSync(factsFile, `${serialize(facts)}\n`);
 
   const count = (list, field, values) => Object.fromEntries(values.map((v) => [v, list.filter((x) => x[field] === v).length]));
   print({
-    facts_file: `${dir}/facts.json`,
-    head: facts.range.head,
+    facts_file: factsFile,
     run_safety: facts.runSafety,
     flags: count(facts.flags, 'severity', ['block', 'warn']),
     files: count(facts.files, 'risk', ['high', 'code', 'docs']),

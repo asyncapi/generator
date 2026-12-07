@@ -18,6 +18,23 @@ for (const row of rows) {
   if (needsEvidence && !hasEvidence) problems.push(`${row.id}: no grepEvidence`);
 }
 
+// A `v3` that takes one item out of a collection must name that collection in `oneOfMany`: a 3.x document can hold
+// several items there, and the orchestrator asks the user what happens to the rest. One name per index.
+// Matches: ")[0]" in "channel.operations().filterBySend()[0].id()", also when it is written ")[ 0 ]"
+const INDEXED_COLLECTION = /\)\s*\[\s*\d+\s*\]/g;
+for (const row of apiMap.calls || []) {
+  const indexCount = ((row.v3 || '').match(INDEXED_COLLECTION) || []).length;
+  const nameCount = (row.oneOfMany || []).length;
+  if (indexCount !== nameCount) {
+    problems.push(`${row.id}: v3 takes one item out of ${indexCount} collection(s), but oneOfMany names ${nameCount}`);
+  }
+  // The count above sees only an index. `.at()` and `.find()` also take one item, and would pass with no name.
+  const hiddenItem = (row.v3 || '').match(/\.(?:at|find)\s*\(/);
+  if (hiddenItem) {
+    problems.push(`${row.id}: v3 takes one item with "${hiddenItem[0]}"; write it with an index, as in "…all()[0]"`);
+  }
+}
+
 // Ids must be unique across calls[] and filters[].
 const seenIds = new Set();
 for (const row of rows) {

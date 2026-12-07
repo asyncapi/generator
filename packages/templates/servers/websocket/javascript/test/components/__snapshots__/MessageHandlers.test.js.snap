@@ -1,0 +1,76 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`MessageHandlers component renders nothing when the channel has no receive operation 1`] = `""`;
+
+exports[`MessageHandlers component renders one message handler for every receive operation of the channel 1`] = `
+"
+/**
+ * Receive a new order from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
+ * @param {string} options.message.symbol
+ * @param {string} options.message.side
+ * @param {string} [options.message.type='limit']
+ * @param {string} options.message.quantity - Quantity to trade, as a decimal string.
+ * @param {string} options.message.price - Limit price. Required for a limit order.
+ * @param {boolean} [options.message.postOnly=false] - Reject the order when it would trade immediately.
+ * @param {object} options.message.stop
+ * @param {string} options.message.stop.triggerPrice - Price that activates the order.
+ * @param {number} [options.message.stop.trailingOffset=0.5] - Distance between the trigger price and the market price, in percent.
+ */
+service.placeOrder = async (ws, { message, path, query, params }) => {
+  ws.send('Message from placeOrder: Implement here your business logic that reacts on messages sent from a client.');
+};
+
+/**
+ * Receive a request to cancel an open order.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ */
+service.cancelOrder = async (ws, { message, path, query, params }) => {
+  ws.send('Message from cancelOrder: Implement here your business logic that reacts on messages sent from a client.');
+};
+
+/**
+ * Receive a ping that keeps the connection open and answer it with a pong.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
+ */
+service.receivePing = async (ws, { message, path, query, params }) => {
+  ws.send('Message from receivePing: Implement here your business logic that reacts on messages sent from a client.');
+};
+"
+`;
+
+exports[`MessageHandlers component writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary 1`] = `
+"
+/**
+ * Receive a request to reset the test funds of the account. An identifier such as demo/*\\\\/main resets every account of the owner.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object|null} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string|null} options.message.amount - Amount to set, as a decimal string, or null for the amount the account started with.
+ */
+service['reset-funds'] = async (ws, { message, path, query, params }) => {
+  ws.send('Message from reset-funds: Implement here your business logic that reacts on messages sent from a client.');
+};
+"
+`;

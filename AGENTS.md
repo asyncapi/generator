@@ -87,6 +87,7 @@ A changeset must name the **published** package a change ships through — not t
 | `packages/components/**` | `@asyncapi/generator-components` |
 | `packages/helpers/**` | `@asyncapi/generator-helpers` |
 | `apps/keeper/**` | `@asyncapi/keeper` |
+| `apps/hooks/**` | `@asyncapi/generator-hooks` |
 | `apps/react-sdk/**` | `@asyncapi/generator-react-sdk` |
 
 A change spanning a shared package and a baked-in template (e.g. `packages/components` + `packages/templates`) needs **one** changeset naming both released packages (`@asyncapi/generator-components` + `@asyncapi/generator`).

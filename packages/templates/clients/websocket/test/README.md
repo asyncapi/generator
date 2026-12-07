@@ -8,6 +8,8 @@ This `test` directory contains two types of testing:
 
 The acceptance tests check different clients with tests written in their respective languages. So JavaScript client is tested with JavaScript test, and Python with Python tests, and so on.
 
+For JavaScript, keep Microcks contract tests in `test/javascript/acceptance.test.js` and put standalone client behavior tests in separate files alongside it. Client behavior tests can use a local WebSocket server and reuse the generated client. Both run in the `test-js` job.
+
 ## Prerequisites
 
 Install [Podman](https://podman.io/docs/installation). 

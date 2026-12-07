@@ -94,9 +94,11 @@ function main(argv) {
   };
 
   // A folder per harvest: a later harvest numbers the items again, and must not replace the file
-  // an earlier run asked its questions from.
-  const dir = `${workDir(prNumber)}/${Date.now()}`;
-  fs.mkdirSync(dir, { recursive: true });
+  // an earlier run asked its questions from. mkdtemp adds a random suffix, so two harvests in the
+  // same millisecond still get a folder each.
+  const base = workDir(prNumber);
+  fs.mkdirSync(base, { recursive: true });
+  const dir = fs.mkdtempSync(`${base}/${Date.now()}-`).replaceAll('\\', '/');
   const threadsFile = `${dir}/threads.json`;
   fs.writeFileSync(threadsFile, `${JSON.stringify({ pr_number: prNumber, items }, null, 2)}\n`);
   return { work_dir: dir, threads_file: threadsFile, counts };

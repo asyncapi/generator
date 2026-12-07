@@ -7,18 +7,33 @@
 const fs = require('node:fs');
 const { OWNER, REPO, stop, run, graphql, cli } = require('./common.js');
 
-const THREAD_QUERY = 'query($threadId: ID!) { node(id: $threadId) { ... on PullRequestReviewThread { isResolved first: comments(first: 1) { nodes { author { login } } } recent: comments(last: 100) { nodes { body url } } } } }';
+const THREAD_QUERY = 'query($threadId: ID!) { viewer { login } node(id: $threadId) { ... on PullRequestReviewThread { isResolved first: comments(first: 1) { nodes { author { login } } } recent: comments(last: 100) { totalCount nodes { author { login } body url } } } } }';
 const RESOLVE_MUTATION = 'mutation($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { isResolved } } }';
 
 function readThread(threadId) {
-  const thread = graphql(THREAD_QUERY, { threadId }).node;
+  const data = graphql(THREAD_QUERY, { threadId });
+  const thread = data.node;
   if (!thread) stop(`Review thread ${threadId} no longer exists.`);
   const first = thread.first.nodes[0];
-  return { isResolved: thread.isResolved, openedBy: first && first.author ? first.author.login : 'ghost', replies: thread.recent.nodes };
+  return {
+    isResolved: thread.isResolved,
+    openedBy: first && first.author ? first.author.login : 'ghost',
+    viewer: data.viewer.login,
+    commentCount: thread.recent.totalCount,
+    replies: thread.recent.nodes,
+  };
 }
 
+// The same limit as the harvest: only the last 100 comments are read, so an earlier reply could be missed.
+function stopOnLongThread(thread, id) {
+  if (thread.commentCount > 100) {
+    stop(`The thread of #${id} has more than 100 comments, so a reply already on it could be missed. Reply to it by hand.`);
+  }
+}
+
+// Only a comment the signed-in user wrote counts: the same text from someone else is not our reply.
 function findReply(thread, text) {
-  return thread.replies.find((reply) => reply.body.trim() === text);
+  return thread.replies.find((reply) => reply.author && reply.author.login === thread.viewer && reply.body.trim() === text);
 }
 
 // The reply endpoint is not idempotent, and a request can fail after GitHub stored the comment.
@@ -53,6 +68,7 @@ function main(argv) {
   if (text === '') stop(`The reply for #${id} is empty.`);
 
   const thread = readThread(item.thread_id);
+  stopOnLongThread(thread, id);
   // Asked from GitHub, not from the harvest file, which is a local file and could be stale.
   if (resolve && thread.openedBy !== 'coderabbitai') {
     stop(`#${id} is a human thread. Only its reviewer resolves it; reply without --resolve.`);

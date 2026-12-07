@@ -369,10 +369,20 @@ channels:
               type: string
       resetFunds:
         payload:
-          type: object
+          description: >-
+            A null payload resets the funds as a payload with a null amount
+            does.
+          type:
+            - object
+            - 'null'
           properties:
             amount:
-              type: string
+              type:
+                - string
+                - 'null'
+              description: >-
+                Amount to set, as a decimal string, or null for the amount the
+                account started with.
 operations:
   sendSystemStatus:
     action: send
@@ -681,10 +691,18 @@ components:
             type: string
     resetFunds:
       payload:
-        type: object
+        description: A null payload resets the funds as a payload with a null amount does.
+        type:
+          - object
+          - 'null'
         properties:
           amount:
-            type: string
+            type:
+              - string
+              - 'null'
+            description: >-
+              Amount to set, as a decimal string, or null for the amount the
+              account started with.
   schemas:
     reqid:
       type: integer

@@ -1,6 +1,6 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getJSDocParam } = require('@asyncapi/generator-helpers');
+const { getJSDocParam, getJSDocType } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
@@ -73,5 +73,72 @@ describe('getJSDocParam integration test with AsyncAPI', () => {
       ' * @param {string} options.message.payload.thread.title',
       ' * @param {object} options.message.payload.thread.parent'
     ].join('\n'));
+  });
+
+  it('should put a default value that is an empty string in quotes', () => {
+    const line = getJSDocParam(payload.nickname, 'nickname', PAYLOAD_SCOPE);
+    expect(line).toBe(' * @param {string} [options.message.payload.nickname=\'\']');
+  });
+
+  it('should separate the types of a property that has several with a vertical bar', () => {
+    const line = getJSDocParam(payload.replyTo, 'replyTo', PAYLOAD_SCOPE);
+    expect(line).toBe(' * @param {string|null} options.message.payload.replyTo - The identifier of the message this one answers, or null for a new conversation.');
+  });
+
+  it('should put the default value of a property that is a string or another type in quotes', () => {
+    const line = getJSDocParam(payload.language, 'language', PAYLOAD_SCOPE);
+    expect(line).toBe(' * @param {string|null} [options.message.payload.language=\'en\']');
+  });
+
+  it('should document the integer type as number when the property has several types', () => {
+    const line = getJSDocParam(payload.ttl, 'ttl', PAYLOAD_SCOPE);
+    expect(line).toBe(' * @param {number|null} options.message.payload.ttl');
+  });
+
+  it('should document the properties of a property that is an object or another type', () => {
+    const lines = getJSDocParam(payload.location, 'location', PAYLOAD_SCOPE);
+    expect(lines).toBe([
+      ' * @param {object|null} options.message.payload.location',
+      ' * @param {string} options.message.payload.location.city'
+    ].join('\n'));
+  });
+});
+
+describe('getJSDocType integration test with AsyncAPI', () => {
+  let payloadSchema, payload;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    const message = parseResult.document.components().messages().get('MessageWithDocumentedProperties');
+    payloadSchema = message.payload();
+    payload = payloadSchema.properties();
+  });
+
+  it('should return the type of the schema', () => {
+    expect(getJSDocType(payloadSchema)).toBe('object');
+  });
+
+  it('should return number for the integer type', () => {
+    expect(getJSDocType(payload.priority)).toBe('number');
+  });
+
+  it('should separate several types with a vertical bar', () => {
+    expect(getJSDocType(payload.replyTo)).toBe('string|null');
+  });
+
+  it('should return a type once when several types of the schema are the same type in JSDoc', () => {
+    expect(getJSDocType(payload.size)).toBe('number');
+  });
+
+  it('should return the type for any value when the schema has no type', () => {
+    expect(getJSDocType(payload.metadata)).toBe('*');
+  });
+
+  it('should return the given fallback type when the schema has no type', () => {
+    expect(getJSDocType(payload.metadata, 'string')).toBe('string');
+  });
+
+  it('should return the fallback type when there is no schema', () => {
+    expect(getJSDocType(undefined)).toBe('*');
   });
 });

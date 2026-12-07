@@ -1,6 +1,43 @@
 const { escapeCommentEnd } = require('./utils');
 
 /**
+ * List the JSDoc types of a schema, each of them once.
+ *
+ * @param {object} [schema] - The AsyncAPI schema object.
+ * @param {string} fallbackType - The JSDoc type of a schema without a type, and of no schema.
+ *
+ * @returns {string[]} The JSDoc types.
+ */
+const getJSDocTypes = (schema, fallbackType) => {
+  // Why: `type` is one name or an array of names, such as `['string', 'null']` (JSON Schema Validation draft-07, section 6.1.1).
+  const schemaTypes = [schema?.type()].flat().filter(Boolean);
+  if (schemaTypes.length === 0) {
+    return [fallbackType];
+  }
+  // JSDoc has no `integer` type: a JSON Schema integer is a JavaScript number.
+  const types = schemaTypes.map((schemaType) => (schemaType === 'integer' ? 'number' : schemaType));
+  return [...new Set(types)];
+};
+
+/**
+ * Build the JSDoc type of a schema, the text that goes between the braces of a `@param` line.
+ * The `integer` type becomes `number`, and the types of a schema that has several are separated by `|`.
+ *
+ * @example
+ * // `schema` is the schema `{ type: ['integer', 'null'] }`
+ * getJSDocType(schema)
+ * // 'number|null'
+ *
+ * @param {object} [schema] - The AsyncAPI schema object, or `undefined` when there is none.
+ * @param {string} [fallbackType='*'] - The JSDoc type of a schema without a type, and of no schema. `*` is any value.
+ *
+ * @returns {string} The JSDoc type.
+ */
+const getJSDocType = (schema, fallbackType = '*') => {
+  return getJSDocTypes(schema, fallbackType).join('|');
+};
+
+/**
  * Build the lines of `getJSDocParam` for one property, knowing the object schemas that the property is inside of.
  *
  * @param {object} field - The AsyncAPI schema object of the property.
@@ -11,13 +48,13 @@ const { escapeCommentEnd } = require('./utils');
  * @returns {string} The JSDoc line, or several lines separated by line feeds for a property of type `object`.
  */
 const buildJSDocParam = (field, fieldName, scopePropName, parentSchemas) => {
-  // JSDoc has no `integer` type: a JSON Schema integer is a JavaScript number.
-  const schemaType = field.type() || 'string';
-  const type = schemaType === 'integer' ? 'number' : schemaType;
+  const types = getJSDocTypes(field, 'string');
+  const type = types.join('|');
   const paramName = scopePropName ? `${scopePropName}.${escapeCommentEnd(fieldName)}` : escapeCommentEnd(fieldName);
 
   let defaultValue = field.default();
-  if (defaultValue && type === 'string') {
+  // A default value that is a string goes in quotes, also when it is empty or when the property has several types.
+  if (typeof defaultValue === 'string') {
     defaultValue = `'${defaultValue}'`;
   }
 
@@ -26,7 +63,7 @@ const buildJSDocParam = (field, fieldName, scopePropName, parentSchemas) => {
     line = ` * @param {${type}} [${paramName}=${escapeCommentEnd(defaultValue)}]`;
   }
 
-  if (type === 'object') {
+  if (types.includes('object')) {
     // Why: the Parser resolves a `$ref` to a schema that contains it into the same JSON object, so `json()` tells that a schema repeats.
     const schemaJson = field.json();
     if (parentSchemas.includes(schemaJson)) {
@@ -70,5 +107,6 @@ const getJSDocParam = (field, fieldName, scopePropName) => {
 };
 
 module.exports = {
-  getJSDocParam
+  getJSDocParam,
+  getJSDocType
 };

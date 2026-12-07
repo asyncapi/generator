@@ -258,6 +258,24 @@ components:
             description: The files to attach, as a pattern such as **/*.json.
           thread:
             $ref: '#/components/schemas/Thread'
+          nickname:
+            type: string
+            default: ''
+          replyTo:
+            type: [string, 'null']
+            description: The identifier of the message this one answers, or null for a new conversation.
+          language:
+            type: [string, 'null']
+            default: en
+          ttl:
+            type: [integer, 'null']
+          location:
+            type: [object, 'null']
+            properties:
+              city:
+                type: string
+          size:
+            type: [integer, number]
   schemas:
     Thread:
       type: object

@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { escapeCommentEnd, getJSDocParam, getOperationMessages, toJSPropertyAccess, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
+import { escapeCommentEnd, getJSDocParam, getJSDocType, getOperationMessages, toJSPropertyAccess, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
 
 /**
  * Builds the JSDoc `@param` lines for the properties of a message's payload schema.
@@ -32,7 +32,7 @@ function getMessageJSDocParams(operation) {
     const payload = message.payload();
     return [
       // A message without a payload, or a payload schema without a type, accepts any value, which JSDoc writes as `*`.
-      ` * @param {${payload?.type() || '*'}} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.`,
+      ` * @param {${getJSDocType(payload)}} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.`,
       ...getPayloadJSDocParams(payload)
     ];
   });

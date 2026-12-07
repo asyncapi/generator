@@ -98,7 +98,8 @@ jobs:
                 e.event === 'head_ref_force_pushed' &&
                 e.commit_id &&
                 !(currentIsForcePush && e.commit_id === after) &&
-                !existingBody.includes(e.commit_id)
+                !existingBody.includes(e.commit_id) &&
+                !existingBody.includes(`→ \`${e.commit_id.slice(0, 7)}\``)
             );
 
             const currentAlreadyRecorded =

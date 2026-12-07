@@ -8,6 +8,8 @@ This `test` directory contains two types of testing:
 
 The acceptance tests check different clients with tests written in their respective languages. So JavaScript client is tested with JavaScript test, and Python with Python tests, and so on.
 
+For JavaScript, keep Microcks contract tests in `test/javascript/acceptance.test.js`. Put standalone client behavior tests alongside it in files ending in `.test.js` or `.spec.js` so Jest discovers them. These tests can use a local WebSocket server and reuse the generated client. The `acceptance` CI job runs both types of tests for its `js` matrix entry using the `test-js` Compose profile.
+
 ## Prerequisites
 
 Install [Podman](https://podman.io/docs/installation). 

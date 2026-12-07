@@ -72,6 +72,8 @@ const clip = (text, max = 160) => {
 const login = (who) => clip((who && who.login) || '', 100);
 const oid = (commit) => (commit && commit.oid) || null;
 const nodes = (list) => ((list && list.nodes) || []).filter(Boolean);
+// How many entries a GitHub list has in all. Why: the query asks for the last 100, so `nodes` can hold fewer.
+const total = (list, countField) => Math.max(nodes(list).length, Number(list && list[countField]) || 0);
 const refsOf = (number) => `refs/pr-security/${number}`;
 const categoriesOf = (filePath) => CATEGORIES.filter(([, pattern]) => filePath !== null && pattern.test(filePath)).map(([name]) => name);
 const isConfig = (filePath) => categoriesOf(filePath).some((name) => CONFIG_CATEGORIES.includes(name));
@@ -87,11 +89,23 @@ function run(file, args, allowFail = false) {
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error(`${file} is not installed.`);
     if (allowFail) return null;
-    throw new Error(`${file} failed: ${firstLine(error.stderr || error.message)}`);
+    throw Object.assign(new Error(`${file} failed: ${firstLine(error.stderr || error.message)}`), { status: error.status });
   }
 }
 
 const git = (args, allowFail) => run('git', ['--no-pager', '-c', 'core.quotePath=false', ...args], allowFail);
+
+// Why: git answers this test with its exit code, 0 for yes and 1 for no. Any other code means the test itself
+// failed, which is not an answer, so it stops the review.
+function isAncestor(commit, head) {
+  try {
+    git(['merge-base', '--is-ancestor', commit, head]);
+    return true;
+  } catch (error) {
+    if (error.status === 1) return false;
+    throw error;
+  }
+}
 
 // One entry per changed file, from `git diff --raw -z`. A side the file is absent from has an all-zero id.
 function changedFiles(base, head) {
@@ -388,11 +402,18 @@ function touchedThenReverted(mergeBase, head, files) {
 
 function afterApproval(reviews, head, commits) {
   // Why: anyone with a GitHub account can submit an approving review, so one from an account without push access is not counted.
-  const approvals = reviews.filter((r) => r && r.state === 'APPROVED' && r.authorCanPushToRepository === true && r.commit && SHA.test(r.commit.oid));
-  if (approvals.length === 0) return null;
+  const approvals = nodes(reviews).filter((r) => r.state === 'APPROVED' && r.authorCanPushToRepository === true && r.commit && SHA.test(r.commit.oid));
+  // Why: only the last 100 approving reviews are read. When none of them counts and older ones exist, one that
+  // counts can be among those, so the answer is "unknown" and not "none". When one of the 100 counts it is the
+  // latest, and the older ones change nothing.
+  const unread = total(reviews, 'totalCount') - nodes(reviews).length;
+  if (approvals.length === 0) return unread > 0 ? { unknown: true, unread } : null;
   const last = approvals.reduce((a, b) => (String(b.submittedAt) >= String(a.submittedAt) ? b : a));
   // Why: an approved commit that is no longer an ancestor of the head was force-pushed away, so nothing in the PR was approved as it stands.
-  const kept = git(['merge-base', '--is-ancestor', last.commit.oid, head], true) !== null;
+  // A commit that is not in the repository is not an ancestor either: the head was fetched with its whole history,
+  // and a commit that was pushed away is not fetched at all.
+  const present = git(['cat-file', '-e', `${last.commit.oid}^{commit}`], true) !== null;
+  const kept = present && isAncestor(last.commit.oid, head);
   const later = kept ? git(['rev-list', `${last.commit.oid}..${head}`]).split('\n') : null;
   return {
     by: login(last.author),
@@ -408,8 +429,9 @@ const QUERY = `query($number: Int!) {
     pullRequest(number: $number) {
       number title body url state isCrossRepository baseRefOid headRefOid authorAssociation
       author { login }
-      reviews(last: 100, states: [APPROVED]) { nodes { state submittedAt authorCanPushToRepository author { login } commit { oid } } }
+      reviews(last: 100, states: [APPROVED]) { totalCount nodes { state submittedAt authorCanPushToRepository author { login } commit { oid } } }
       timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 100) {
+        filteredCount
         nodes { ... on HeadRefForcePushedEvent { createdAt actor { login } beforeCommit { oid } afterCommit { oid } } }
       }
     }
@@ -465,8 +487,10 @@ function collect(pr) {
     runSafety,
     flags,
     history: {
+      // Why: `filteredCount` counts the force-pushes. `totalCount` of this list counts every event of the PR.
+      forcePushCount: total(pr.timelineItems, 'filteredCount'),
       forcePushes,
-      afterApproval: afterApproval(nodes(pr.reviews), head, commits),
+      afterApproval: afterApproval(pr.reviews, head, commits),
       touchedThenReverted: touchedThenReverted(mergeBase, head, files)
     },
     commits: commits.map(({ message, ...rest }) => rest),
@@ -497,6 +521,11 @@ function clean(number, dir) {
 }
 
 function review(number, dir) {
+  // Why: a shallow clone holds part of the history, so a commit of the PR can be missing from it. The commit list
+  // would then come out short and an approved commit would read as force-pushed away, with no sign of either.
+  if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+    throw new Error('This clone is shallow, so the history of a PR cannot be read in full. Run `git fetch --unshallow` and try again.');
+  }
   const facts = collect(fetchPr(number));
   fs.mkdirSync(dir, { recursive: true });
   // Why: a folder of its own for each run, so a second review of the same PR cannot replace the facts of this one.
@@ -509,7 +538,7 @@ function review(number, dir) {
     run_safety: facts.runSafety,
     flags: count(facts.flags, 'severity', ['block', 'warn']),
     files: count(facts.files, 'risk', ['high', 'code', 'docs']),
-    force_pushes: facts.history.forcePushes.length
+    force_pushes: facts.history.forcePushCount
   });
 }
 

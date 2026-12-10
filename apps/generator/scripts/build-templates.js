@@ -272,19 +272,26 @@ async function assertNoNpmStrippedTemplateFiles(templates) {
  *
  * @param {string} dir - The directory to search.
  * @param {string[]} offenders - Accumulated offending file paths.
+ * @param {boolean} [isTemplateRoot=true] - Whether `dir` is a template's top-level
+ *   `template/` folder, the only directory allowed to be absent.
  * @returns {Promise<void>}
+ * @throws {Error} When a directory other than an absent top-level `template/`
+ *   folder cannot be read, so validation never silently passes on a read failure.
  */
-async function collectNpmStrippedFiles(dir, offenders) {
+async function collectNpmStrippedFiles(dir, offenders, isTemplateRoot = true) {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
-  } catch {
-    return; // A template without a template/ folder has nothing to check.
+  } catch (err) {
+    if (isTemplateRoot && err.code === 'ENOENT') {
+      return; // A template without a template/ folder has nothing to check.
+    }
+    throw new Error(`Error reading template directory at ${dir}: ${err.message}`);
   }
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      await collectNpmStrippedFiles(fullPath, offenders);
+      await collectNpmStrippedFiles(fullPath, offenders, false);
     } else if (NPM_STRIPPED_FILENAMES.includes(entry.name)) {
       offenders.push(fullPath);
     }

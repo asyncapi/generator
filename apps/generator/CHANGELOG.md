@@ -1,5 +1,11 @@
 # @asyncapi/generator
 
+## 3.5.5
+
+### Patch Changes
+
+- 66e4bdd: Kafka and WebSocket client templates: Java (Quarkus). Ship the `.gitignore` files (project root and `.mvn/wrapper/`) as `{.gitignore}`, so npm keeps them in the published tarball and generated projects get them again. The baked-in templates build now fails when a template has a `.gitignore` or `.npmignore` file under `template/`.
+
 ## 3.5.4
 
 ### Patch Changes

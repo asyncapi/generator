@@ -48,6 +48,12 @@ For the PR titles you can refer to [this guide](/docs/tools/generator/contributi
 
     ```
 
+    The description becomes the release notes, so make it say what changed and where:
+
+    - Name each new or changed helper or component, and say how its behavior changed.
+    - For a change in a baked-in template, list each changed template and language. For example: WebSocket client templates: JavaScript, Python, Dart, Java (Quarkus).
+    - A new public export of a published package, such as a new helper in `@asyncapi/generator-helpers`, is a `minor` change, not `patch`.
+
 3. Include the file in your pull request.
 
 ### Using CLI

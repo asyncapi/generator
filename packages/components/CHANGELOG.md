@@ -1,5 +1,12 @@
 # @asyncapi/generator-components
 
+## 0.9.3
+
+### Patch Changes
+
+- Updated dependencies [70cddf0]
+  - @asyncapi/generator-helpers@1.2.0
+
 ## 0.9.2
 
 ### Patch Changes

@@ -12,6 +12,9 @@ const OUTPUT_TEMPLATES_INFO_FILE = path.join(GENERATOR_LIB_DIR, 'templates/Baked
 const TEMPLATES_ROOT = path.join(MONOREPO_ROOT, 'packages/templates');
 // No need to add dirs that start with `.`
 const IGNORED_DIRS = ['test', '__tests__', '__fixtures__', '__snapshots__', 'components', 'helpers', 'node_modules', 'coverage', '__transpiled'];
+// npm strips files with these names from published tarballs, so they must never appear
+// under a template's `template/` folder (see assertNoNpmStrippedTemplateFiles).
+const NPM_STRIPPED_FILENAMES = ['.gitignore', '.npmignore'];
 
 // Templates structure inside generator/packages/templates must follow this opinionated naming convention:
 // `dir` is the type folder, `type` the singular name used in metadata and package name,
@@ -33,6 +36,11 @@ async function main() {
   * 1. First we travers all templates in packages/templates and collect their metadata.
   */
   const templates = await collectTemplates(TEMPLATES_ROOT);
+
+  /*
+  * 1b. Fail fast if any template ships a file npm would strip from the tarball.
+  */
+  await assertNoNpmStrippedTemplateFiles(templates);
 
   for (const { dir, relPath } of templates) {
     /*
@@ -232,6 +240,62 @@ async function collectTemplates(dir, relPath = [], result = []) {
     }
   }
   return result;
+}
+
+/**
+ * Fails the build when a file under a template's `template/` folder is named
+ * `.gitignore` or `.npmignore`. npm removes such files from published tarballs,
+ * so they would silently never reach generated projects (see #2343); templates
+ * must ship them as `{.gitignore}` / `{.npmignore}` instead, which the generator
+ * renames back during generation.
+ *
+ * @param {Object[]} templates - Templates collected by collectTemplates.
+ * @returns {Promise<void>}
+ * @throws {Error} When any offending file is found, listing all of them.
+ */
+async function assertNoNpmStrippedTemplateFiles(templates) {
+  const offenders = [];
+  for (const { dir } of templates) {
+    await collectNpmStrippedFiles(path.join(dir, 'template'), offenders);
+  }
+  if (offenders.length) {
+    const list = offenders.map(file => `  - ${path.relative(MONOREPO_ROOT, file)}`).join('\n');
+    throw new Error(
+      `Template files named ${NPM_STRIPPED_FILENAMES.join(' or ')} are stripped by npm from published tarballs ` +
+      `and would never reach generated projects. Rename them to {.gitignore} / {.npmignore}:\n${list}`
+    );
+  }
+}
+
+/**
+ * Recursively collects files named `.gitignore` or `.npmignore` under a directory.
+ *
+ * @param {string} dir - The directory to search.
+ * @param {string[]} offenders - Accumulated offending file paths.
+ * @param {boolean} [isTemplateRoot=true] - Whether `dir` is a template's top-level
+ *   `template/` folder, the only directory allowed to be absent.
+ * @returns {Promise<void>}
+ * @throws {Error} When a directory other than an absent top-level `template/`
+ *   folder cannot be read, so validation never silently passes on a read failure.
+ */
+async function collectNpmStrippedFiles(dir, offenders, isTemplateRoot = true) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if (isTemplateRoot && err.code === 'ENOENT') {
+      return; // A template without a template/ folder has nothing to check.
+    }
+    throw new Error(`Error reading template directory at ${dir}: ${err.message}`);
+  }
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await collectNpmStrippedFiles(fullPath, offenders, false);
+    } else if (NPM_STRIPPED_FILENAMES.includes(entry.name)) {
+      offenders.push(fullPath);
+    }
+  }
 }
 
 /**

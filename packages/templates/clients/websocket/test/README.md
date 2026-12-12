@@ -20,6 +20,8 @@ You can also install [docker-compose](https://docs.docker.com/compose/install/) 
 
 To run tests: 
 
+1. From the repository root, generate the clients that the tests use: `npm run packages:test`. The tests load the clients from each template's `test/temp/snapshotTestResult` directory and fail without them. Then return to this `test` directory.
+
 1. Go to microcks directory: `cd microcks-setup`
 
 1. Setup infra based on Microcks and proper AsyncAPI documents: `podman compose -f microcks-podman.yml --profile infra up -d`

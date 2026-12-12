@@ -56,8 +56,9 @@ connect() {
     # an orphaned connection that close() can no longer reach (it
     # targets the replacement app). Clearing keep_running in on_open
     # makes the read loop return at once, so run_forever's teardown
-    # closes the socket cleanly; the on_message guard keeps a retiring
-    # connection from delivering messages meanwhile.
+    # closes the socket cleanly; the other guards keep a retiring
+    # connection from delivering messages, errors, or close events
+    # to the user's handlers meanwhile.
     def on_open(ws):
         if stop_event.is_set():
             ws.keep_running = False
@@ -69,12 +70,22 @@ connect() {
             return
         self.on_message(ws, message)
 
+    def on_error(ws, error):
+        if stop_event.is_set():
+            return
+        self.on_error(ws, error)
+
+    def on_close(ws, close_status_code, close_msg):
+        if stop_event.is_set():
+            return
+        self.on_close(ws, close_status_code, close_msg)
+
     ws_app = websocket.WebSocketApp(
         self.url,
         on_open=on_open,
         on_message=on_message,
-        on_error=self.on_error,
-        on_close=self.on_close
+        on_error=on_error,
+        on_close=on_close
     )
     self.ws_app = ws_app
     # Run the WebSocketApp's run_forever in a separate thread with multithreading enabled.

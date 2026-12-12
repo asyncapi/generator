@@ -328,3 +328,41 @@ def test_hoppscotch_client_retired_mid_handshake_closes_cleanly():
         finally:
             release_handshake.set()
             client.close()
+
+def test_hoppscotch_client_replaced_connection_callbacks_are_ignored(capsys):
+    # A replaced connection's late error/close callbacks must not reach
+    # the user's handlers or print "Disconnected" while the new
+    # connection is live: on_error/on_close are guarded by the same
+    # per-connection stop event as on_open/on_message.
+    with running_echo_server() as (echo, port):
+        client = HoppscotchEchoWebSocketClient(f"ws://127.0.0.1:{port}")
+        errors = []
+        client.register_error_handler(errors.append)
+
+        try:
+            client.connect()
+            assert wait_until(lambda: len(echo.active) == 1), \
+                "Client did not establish the first connection"
+            retired_app = client.ws_app
+
+            client.close()
+            assert wait_until(lambda: len(echo.active) == 0), \
+                "Server did not observe the client disconnecting"
+            client.connect()
+            assert wait_until(lambda: len(echo.active) == 1), \
+                "Client did not reconnect after close()"
+
+            # Drain anything the first connection legitimately printed
+            # or reported before it was replaced.
+            capsys.readouterr()
+            errors.clear()
+
+            retired_app.on_error(retired_app, Exception("late error"))
+            retired_app.on_close(retired_app, 1006, "late close")
+
+            assert errors == [], \
+                f"Replaced connection delivered an error to the user handler: {errors}"
+            assert "Disconnected" not in capsys.readouterr().out, \
+                "Replaced connection printed Disconnected while the new connection is live"
+        finally:
+            client.close()

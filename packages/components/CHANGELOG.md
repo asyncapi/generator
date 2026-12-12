@@ -1,5 +1,18 @@
 # @asyncapi/generator-components
 
+## 0.9.3
+
+### Patch Changes
+
+- Updated dependencies [70cddf0]
+  - @asyncapi/generator-helpers@1.2.0
+
+## 0.9.2
+
+### Patch Changes
+
+- 876f59a: Prevent generated JavaScript WebSocket clients from leaking sockets on repeated connect calls. Reuse open connections and pending connection promises, start a new connection without waiting for a closing socket, and reject connection attempts that close before opening.
+
 ## 0.9.1
 
 ### Patch Changes

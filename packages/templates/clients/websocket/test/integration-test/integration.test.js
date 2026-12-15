@@ -102,6 +102,23 @@ describe('WebSocket Clients Integration Tests', () => {
           expect(client).toContain('@WebSocketClient(path = "/ws/btc\\"usd")');
           expect(connector).toContain('String queryUri = baseURI + "/ws/btc\\"usd" + "?" + query;');
         }, 30000);
+
+        it('preserves executable permissions on generated mvnw', async () => {
+          const outputPath = path.join(config.testResultPath, 'mvnw_permissions');
+          const generator = new Generator(config.template, outputPath, {
+            forceWrite: true,
+            templateParams: {
+              server: 'echoServer'
+            }
+          });
+          await generator.generateFromFile(asyncapi_v3_path_hoppscotch);
+
+          const mvnwStat = await stat(path.join(outputPath, 'mvnw'));
+          expect(mvnwStat.isFile()).toBe(true);
+          if (process.platform !== 'win32') {
+            expect(mvnwStat.mode & 0o111).not.toBe(0);
+          }
+        }, 30000);
       });
     });
   });

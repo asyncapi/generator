@@ -1,7 +1,7 @@
 // This script traverse packages/templates and as a result updates template's .ageneratorrc with metadata and their package.json with proper name, then generate lib/templates/BakedInTemplatesList.json
 // Run with: `npm run build` always as pretest script
 
-const { readdir, readFile, writeFile, cp } = require('fs/promises');
+const { readdir, readFile, writeFile, cp, stat } = require('fs/promises');
 const path = require('path');
 const yaml = require('js-yaml');
 const { transpileFiles } = require('@asyncapi/generator-react-sdk');
@@ -135,6 +135,11 @@ async function transpileTemplate(templatePath, outputDir) {
       filter: shouldCopy,
       recursive: true
     });
+
+    const mvnwStat = await stat(path.join(outputDir, 'template/mvnw')).catch(() => null);
+    if (mvnwStat && process.platform !== 'win32' && (mvnwStat.mode & 0o111) === 0) {
+      throw new Error(`mvnw is not executable (mode ${(mvnwStat.mode & 0o777).toString(8)})`);
+    }
   } catch (error) {
     throw new Error(`Error during template transpilation at ${templatePath}: ${error.message}`);
   }

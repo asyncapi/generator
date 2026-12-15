@@ -184,7 +184,7 @@ class Generator {
    * @param {Object} [parseOptions={}] - AsyncAPI Parser parse options.
    *   Check out {@link https://www.github.com/asyncapi/parser-js|@asyncapi/parser} for more information.
    *   Remember to use the right options for the right parser depending on the template you are using.
-   * @return {Promise<void>} A Promise that resolves when the generation is completed.
+   * @return {Promise<TemplateRenderResult|undefined>} A Promise that resolves with the rendered result when `output` is `'string'`, or `undefined` when `output` is `'fs'`.
    */
   async generate(asyncapiDocument, parseOptions = {}) {
     this.validateAsyncAPIDocument(asyncapiDocument);
@@ -193,8 +193,11 @@ class Generator {
 
     await this.installAndSetupTemplate();
     await this.configureTemplateWorkflow(parseOptions);
-    await this.handleEntrypoint();
-    await this.executeAfterHook();
+    const result = await this.handleEntrypoint();
+    if (this.output === 'fs') {
+      await this.executeAfterHook();
+    }
+    return result;
   }
 
   /**
@@ -337,7 +340,7 @@ class Generator {
    * If no entrypoint is specified, generates the directory structure.
    *
    * @async
-   * @returns {Promise<void>} A promise that resolves when the entrypoint logic is completed.
+   * @returns {Promise<TemplateRenderResult|undefined>} A promise that resolves with the rendered result when `output` is `'string'`, or `undefined` when `output` is `'fs'`.
    */
   async handleEntrypoint() {
     if (this.entrypoint) {

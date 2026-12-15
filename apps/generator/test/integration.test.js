@@ -266,4 +266,15 @@ describe('Integration testing generateFromFile() to make sure the result of the 
     const exists = await readFile(conditionalFilePath).then(() => true).catch(() => false);
     expect(exists).toBe(true);
   });
+
+  it('should return rendered output and skip fs after-hooks when output is string with null targetDir', async () => {
+    const generator = new Generator(reactTemplate, null, {
+      entrypoint: 'test-file.md.js',
+      output: 'string',
+      templateParams: { version: 'v1', mode: 'production', singleFile: 'false', singleFolder: 'false' }
+    });
+    const result = await generator.generateFromFile(dummySpecPath);
+    expect(result).toHaveProperty('content');
+    expect(result.content).toContain('App name is: **Dummy example with all spec features included**');
+  });
 });

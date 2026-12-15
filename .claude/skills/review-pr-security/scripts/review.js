@@ -1,7 +1,7 @@
 // Usage (run from the repo root):
 //   node .claude/skills/review-pr-security/scripts/review.js <PR number | PR URL>
 //   node .claude/skills/review-pr-security/scripts/review.js --clean <PR number | PR URL>
-//   node .claude/skills/review-pr-security/scripts/review.js --reviewed <facts file> <ok | care | block>
+//   node .claude/skills/review-pr-security/scripts/review.js --reviewed <facts file> <ok | care | block> <complete | incomplete>
 //   node .claude/skills/review-pr-security/scripts/review.js --verify <PR number | PR URL>
 // Collects facts about a pull request from git objects and GitHub, without checking it out, and writes
 // temp/review-pr-security/pr-<number>/run-<id>/facts.json. Exit 0: summary on stdout. Exit 1: one line on stderr.
@@ -10,11 +10,12 @@ const { execFileSync } = require('node:child_process');
 
 const UPSTREAM = 'https://github.com/asyncapi/generator.git';
 const ROOT = 'temp/review-pr-security';
-const USAGE = 'Usage: review.js [--clean | --verify] <PR number | PR URL>, or review.js --reviewed <facts file> <ok | care | block>';
+const USAGE = 'Usage: review.js [--clean | --verify] <PR number | PR URL>, or review.js --reviewed <facts file> <ok | care | block> <complete | incomplete>';
 const FACTS_FILE = /^temp\/review-pr-security\/pr-(\d+)\/run-[A-Za-z0-9]+\/facts\.json$/;
 // The run-safety verdicts, from lowest to highest, and the word for each that --reviewed takes.
 const VERDICTS = { ok: 'OK TO RUN', care: 'RUN WITH CARE', block: 'DO NOT RUN' };
 const VERDICT_ORDER = Object.values(VERDICTS);
+const COVERAGE = ['complete', 'incomplete'];
 const PR_URL = /^https:\/\/github\.com\/asyncapi\/generator\/pull\/(\d+)/;
 const SHA = /^[0-9a-f]{40}$/;
 const SYMLINK = '120000';
@@ -462,18 +463,19 @@ const reviewedFile = (number) => `${git(['rev-parse', '--git-common-dir']).trim(
 function readReviewed(number) {
   try {
     const mark = JSON.parse(fs.readFileSync(reviewedFile(number), 'utf8'));
-    return isObject(mark) && SHA.test(String(mark.head)) && VERDICT_ORDER.includes(mark.runSafety) ? mark : null;
+    return isObject(mark) && SHA.test(String(mark.head)) && VERDICT_ORDER.includes(mark.runSafety) && typeof mark.complete === 'boolean' ? mark : null;
   } catch {
     return null;
   }
 }
 
-// {path: id} of every blob and submodule in a commit's tree. Read with -z, so no file name reaches a command line.
+// {path: {mode, id}} of every blob and submodule in a commit's tree. Read with -z, so no file name reaches a command line.
 function treeIds(commit) {
   const ids = new Map();
   for (const entry of git(['ls-tree', '-r', '-z', '--full-tree', commit]).split('\0').filter(Boolean)) {
     const tab = entry.indexOf('\t');
-    ids.set(entry.slice(tab + 1), entry.slice(0, tab).split(' ')[2]);
+    const [mode, , id] = entry.slice(0, tab).split(' ');
+    ids.set(entry.slice(tab + 1), { mode, id });
   }
   return ids;
 }
@@ -483,7 +485,7 @@ function treeIds(commit) {
 // to know which commits came after that review before checking the PR out.
 function sinceReview(mark, head, files, commits) {
   if (mark === null) return null;
-  const reviewed = { head: mark.head, at: mark.at, runSafety: mark.runSafety };
+  const reviewed = { head: mark.head, at: mark.at, runSafety: mark.runSafety, complete: mark.complete };
   // Why: as in afterApproval, a reviewed head that is no longer an ancestor was force-pushed away, so what is in the
   // PR now was never reviewed as a whole.
   const present = git(['cat-file', '-e', `${mark.head}^{commit}`], true) !== null;
@@ -493,11 +495,18 @@ function sinceReview(mark, head, files, commits) {
   return {
     ...reviewed,
     rewritten: false,
+    // Why: only a review that read everything and found nothing to stop a run can stand for the code it covered.
+    // After an incomplete review, or one that raised the verdict, the whole PR is read again.
+    deltaOnly: mark.complete && mark.runSafety === VERDICTS.ok,
     // Why: filtered by the PR's own commits, so base-branch commits that a merge brought in are left out.
     commits: commits.filter((c) => later.has(c.sha)).map((c) => `${c.sha.slice(0, 7)} ${c.subject}`),
+    // Why: compared by mode as well as id, so a file that became executable or a link since the review is listed.
     files: files
-      .map((f) => ({ path: f.path, reviewedId: before.get(f.path) || null, headId: f.headBlob || f.headCommit || null }))
-      .filter((f) => f.reviewedId !== f.headId)
+      .map((f) => {
+        const old = before.get(f.path) || { mode: null, id: null };
+        return { path: f.path, reviewedMode: old.mode, reviewedId: old.id, headMode: f.headBlob || f.headCommit ? f.newMode : null, headId: f.headBlob || f.headCommit || null };
+      })
+      .filter((f) => f.reviewedId !== f.headId || f.reviewedMode !== f.headMode)
       .map((f) => ({ ...f, path: visible(f.path) }))
   };
 }
@@ -629,14 +638,19 @@ function review(number, dir) {
   });
 }
 
-// Records the head of a run as reviewed, with the run-safety verdict of the printed report. Why: the verdict is
-// given, not taken from the facts, because step 5 can raise it. It is never recorded lower than the facts say.
-function markReviewed(factsFile, word) {
+// Records the head of a run as reviewed, with the run-safety verdict of the printed report and whether it read
+// everything step 2 asks for. Why: the verdict is given, not taken from the facts, because step 5 can raise it.
+// It is never recorded lower than the facts say. An earlier record is no floor: a review reads only the changes
+// since an earlier one when that one was complete and `OK TO RUN` (see sinceReview), and reads the whole PR
+// otherwise, so a later commit that takes the bad code out can bring the verdict down again.
+function markReviewed(factsFile, word, coverage) {
   const facts = JSON.parse(fs.readFileSync(factsFile, 'utf8'));
   const number = Number(factsFile.match(FACTS_FILE)[1]);
-  if (!isObject(facts.range) || !SHA.test(String(facts.range.head)) || facts.pr.number !== number) throw new Error(`${factsFile} is not a facts file of PR #${number}.`);
+  const valid = isObject(facts) && isObject(facts.pr) && isObject(facts.range) && facts.pr.number === number
+    && SHA.test(String(facts.range.head)) && VERDICT_ORDER.includes(facts.runSafety);
+  if (!valid) throw new Error(`${factsFile} is not a facts file of PR #${number}.`);
   const runSafety = VERDICT_ORDER[Math.max(VERDICT_ORDER.indexOf(VERDICTS[word]), VERDICT_ORDER.indexOf(facts.runSafety))];
-  const mark = { head: facts.range.head, runSafety, at: new Date().toISOString() };
+  const mark = { head: facts.range.head, runSafety, complete: coverage === 'complete', at: new Date().toISOString() };
   const file = reviewedFile(number);
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(mark, null, 2)}\n`);
@@ -655,6 +669,9 @@ function verify(number) {
   let status = 'NOT REVIEWED';
   if (mark !== null) status = mark.head === pr.headRefOid ? 'UNCHANGED' : 'CHANGED';
   const result = { pr: number, state: pr.state, head: pr.headRefOid, status, reviewed: mark };
+  if (status === 'UNCHANGED' && mark.runSafety === VERDICTS.care) {
+    result.caution = 'RUN WITH CARE: install with `npm install --ignore-scripts`, and do not open the worktree in an agent or an editor with workspace trust.';
+  }
   if (status === 'UNCHANGED' && mark.runSafety !== VERDICTS.block) {
     const short = mark.head.slice(0, 7);
     result.checkout = [
@@ -666,8 +683,8 @@ function verify(number) {
 }
 
 function markFromArgs(argv) {
-  if (argv.length !== 3 || !FACTS_FILE.test(argv[1]) || !Object.hasOwn(VERDICTS, argv[2])) throw new Error(USAGE);
-  markReviewed(argv[1], argv[2]);
+  if (argv.length !== 4 || !FACTS_FILE.test(argv[1]) || !Object.hasOwn(VERDICTS, argv[2]) || !COVERAGE.includes(argv[3])) throw new Error(USAGE);
+  markReviewed(argv[1], argv[2], argv[3]);
 }
 
 function main(argv) {

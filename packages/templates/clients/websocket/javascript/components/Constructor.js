@@ -27,6 +27,7 @@ constructor(url, throwSendErrors = true) {
   this.outgoingProcessors = [];
   this.compiledSchemas = {};
   this.schemasCompiled = false;
+  this.schemaCompilationPromise = null;
   this.sendOperationsId = ${sendOperationsArray};
   this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
 }

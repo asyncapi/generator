@@ -17,7 +17,8 @@ const extractKeywords = (lang, extraReserved = []) => {
 };
 
 const isValidPythonIdentifier = (name) => {
-  const tree = pythonParser.parse(`${name} = 1`);
+  const prefix = 'def ';
+  const tree = pythonParser.parse(`${prefix}${name}(): pass`);
   let hasError = false;
   tree.iterate({
     enter: (node) => {
@@ -26,9 +27,9 @@ const isValidPythonIdentifier = (name) => {
       }
     },
   });
-  const stmt = tree.topNode.firstChild;
-  const varNode = stmt?.name === 'AssignStatement' ? stmt.firstChild : null;
-  return !hasError && varNode?.name === 'VariableName' && varNode.from === 0 && varNode.to === name.length;
+  const fn = tree.topNode.firstChild;
+  const varNode = fn?.name === 'FunctionDefinition' ? fn.getChild('VariableName') : null;
+  return !hasError && varNode?.from === prefix.length && varNode?.to === prefix.length + name.length;
 };
 
 const isValidJavaIdentifier = (name) => {
@@ -36,8 +37,14 @@ const isValidJavaIdentifier = (name) => {
     return false;
   }
   try {
-    javaParser.parse(`class ${name} {}`);
-    return true;
+    const cst = javaParser.parse(`class ${name} {}`);
+    const typeDecls = cst.children?.ordinaryCompilationUnit?.[0]?.children?.typeDeclaration;
+    if (typeDecls?.length !== 1) {
+      return false;
+    }
+    const ident = typeDecls[0]?.children?.classDeclaration?.[0]?.children?.normalClassDeclaration?.[0]
+      ?.children?.typeIdentifier?.[0]?.children?.Identifier?.[0]?.image;
+    return ident === name;
   } catch {
     return false;
   }

@@ -266,9 +266,49 @@ describe('Generator', () => {
       expect(gen.originalAsyncAPI).toBe(dummyYAML);
     });
 
+    it('works with output=string, entrypoint=set, targetDir=null, returns rendered content and skips generate:after hooks', async () => {
+      const renderedResult = { content: 'rendered output', metadata: { fileName: 'file.md' } };
+      const gen = new Generator('testTemplate', null, { entrypoint: 'file.js', output: 'string' });
+      mockMethods(gen);
+      gen.renderFile = jest.fn().mockResolvedValue(renderedResult);
+      util.exists.mockResolvedValue(true);
+
+      const result = await gen.generate(asyncApiDocumentMock);
+
+      expect(result).toStrictEqual(renderedResult);
+      expect(xfsMock.mkdirpSync).not.toHaveBeenCalled();
+      expect(gen.verifyTargetDir).not.toHaveBeenCalled();
+      expect(gen.launchHook).toHaveBeenCalledWith('generate:before');
+      expect(gen.launchHook).not.toHaveBeenCalledWith('generate:after');
+      expect(gen.renderFile.mock.calls[0][0]).toEqual(asyncApiDocumentMock);
+      expect(unixify(gen.renderFile.mock.calls[0][1])).toEqual('/path/to/template/nameOfTestTemplate/template/file.js');
+      expect(gen.generateFile).not.toHaveBeenCalled();
+      expect(gen.generateDirectoryStructure).not.toHaveBeenCalled();
+    });
+
+    it('works with output=string and non-null targetDir, returns rendered content and still skips generate:after hooks', async () => {
+      const renderedResult = [{ content: 'part 1', metadata: { fileName: 'a.md' } }];
+      const gen = new Generator('testTemplate', __dirname, { entrypoint: 'file.js', output: 'string' });
+      mockMethods(gen);
+      gen.renderFile = jest.fn().mockResolvedValue(renderedResult);
+      util.exists.mockResolvedValue(true);
+
+      const result = await gen.generate(asyncApiDocumentMock);
+
+      expect(result).toStrictEqual(renderedResult);
+      expect(xfsMock.mkdirpSync).not.toHaveBeenCalled();
+      expect(gen.launchHook).not.toHaveBeenCalledWith('generate:after');
+      expect(gen.renderFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails with output=string when entrypoint is omitted', async () => {
+      const gen = new Generator('testTemplate', __dirname, { output: 'string' });
+      await expect(gen.generate(asyncApiDocumentMock)).rejects.toThrow('Parameter entrypoint is required when using output = "string"');
+    });
+
     it('fails if input is not a string nor a parsed AsyncAPI document', async () => {
       const gen = new Generator('testTemplate', __dirname);
-      expect(() => gen.generate(1)).rejects.toThrow('Parameter "asyncapiDocument" must be a non-empty string or an already parsed AsyncAPI document');
+      await expect(gen.generate(1)).rejects.toThrow('Parameter "asyncapiDocument" must be a non-empty string or an already parsed AsyncAPI document');
     });
   });
 
@@ -276,15 +316,16 @@ describe('Generator', () => {
     let generateMock;
 
     beforeAll(() => {
-      generateMock = jest.fn().mockResolvedValue();
+      generateMock = jest.fn().mockResolvedValue({ content: 'ok' });
     });
 
-    it('calls this.generate', async () => {
+    it('calls this.generate and returns its result', async () => {
       const gen = new Generator('testTemplate', __dirname);
       gen.generate = generateMock;
-      await gen.generateFromString(dummyYAML);
+      const result = await gen.generateFromString(dummyYAML);
 
       expect(generateMock).toHaveBeenCalled();
+      expect(result).toStrictEqual({ content: 'ok' });
     });
 
     it('fails if asyncapiString is not provided', async () => {
@@ -307,10 +348,11 @@ describe('Generator', () => {
       utils.__files = {
         [filePath]: 'test content',
       };
-      const generateMock = jest.fn().mockResolvedValue();
+      const generateMock = jest.fn().mockResolvedValue({ content: 'from file' });
       const gen = new Generator('testTemplate', __dirname);
       gen.generate = generateMock;
-      await gen.generateFromFile(filePath);
+      const result = await gen.generateFromFile(filePath);
+      expect(result).toStrictEqual({ content: 'from file' });
       expect(utils.readFile).toHaveBeenCalled();
       expect(utils.readFile.mock.calls[0][0]).toBe(filePath);
       expect(utils.readFile.mock.calls[0][1]).toStrictEqual({ encoding: 'utf8' });
@@ -325,10 +367,11 @@ describe('Generator', () => {
       const asyncapiURL = 'http://example.com/fake-asyncapi.yml';
       utils.__contentOfFetchedFile = 'fake text';
 
-      const generateMock = jest.fn().mockResolvedValue();
+      const generateMock = jest.fn().mockResolvedValue({ content: 'from url' });
       const gen = new Generator('testTemplate', __dirname);
       gen.generate = generateMock;
-      await gen.generateFromURL(asyncapiURL);
+      const result = await gen.generateFromURL(asyncapiURL);
+      expect(result).toStrictEqual({ content: 'from url' });
       expect(utils.fetchSpec).toHaveBeenCalled();
       expect(utils.fetchSpec.mock.calls[0][0]).toBe(asyncapiURL);
       expect(generateMock.mock.calls[0][0]).toBe('fake text');

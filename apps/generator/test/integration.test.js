@@ -266,4 +266,48 @@ describe('Integration testing generateFromFile() to make sure the result of the 
     const exists = await readFile(conditionalFilePath).then(() => true).catch(() => false);
     expect(exists).toBe(true);
   });
+
+  it('returns rendered content in memory when output is string and targetDir is null without crashing in generate:after hooks', async () => {
+    const generator = new Generator(reactTemplate, null, {
+      entrypoint: testOutputFile.concat('.js'),
+      output: 'string',
+      templateParams: { version: 'v1', mode: 'production' },
+    });
+
+    const result = await generator.generateFromFile(dummySpecPath);
+
+    expect(result).toBeDefined();
+    expect(result.metadata).toEqual(expect.objectContaining({ fileName: testOutputFile }));
+    expect(result.content).toContain('App name is: **Dummy example with all spec features included**');
+    expect(result.content).toContain('Version v1 running on production mode');
+  });
+
+  it('skips generate:after file writes when output is string even with a non-null targetDir', async () => {
+    const outputDir = generateFolderName();
+    const generator = new Generator(reactTemplate, outputDir, {
+      entrypoint: `${testOutputFile}.js`,
+      output: 'string',
+      templateParams: { version: 'v1', mode: 'production' },
+    });
+
+    const dummySpec = await readFile(dummySpecPath, 'utf8');
+    const result = await generator.generateFromString(dummySpec);
+
+    expect(result).toBeDefined();
+    expect(result.content).toContain('Dummy example with all spec features included');
+    const wroteSpecFile = await access(path.join(outputDir, asyncapiYamlFile)).then(() => true).catch(() => false);
+    const wroteEntrypointFile = await access(path.join(outputDir, testOutputFile)).then(() => true).catch(() => false);
+    expect(wroteSpecFile).toBe(false);
+    expect(wroteEntrypointFile).toBe(false);
+  });
+
+  it('rejects when output is string and the entrypoint file does not exist', async () => {
+    const generator = new Generator(reactTemplate, null, {
+      entrypoint: 'non-existent-entrypoint.js',
+      output: 'string',
+      templateParams: { version: 'v1', mode: 'production' },
+    });
+
+    await expect(generator.generateFromFile(dummySpecPath)).rejects.toThrow('couldn\'t be found');
+  });
 });

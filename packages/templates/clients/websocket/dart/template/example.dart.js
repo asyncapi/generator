@@ -1,5 +1,5 @@
 import { File } from '@asyncapi/generator-react-sdk';
-import { getClientName, lowerFirst } from '@asyncapi/generator-helpers';
+import { getClientName, lowerFirst, validateVariableLang } from '@asyncapi/generator-helpers';
 import { Imports, Handlers, OutgoingProcessor } from '@asyncapi/generator-components';
 import { Main } from '../components/Main';
 
@@ -12,8 +12,9 @@ import { Main } from '../components/Main';
  * @returns {JSX.Element} A `File` component containing the generated example.
  */
 export default function ({ asyncapi, params }) {
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
-  const instanceName = lowerFirst(clientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'dart');
+  const rawInstanceName = lowerFirst(clientName);
+  const instanceName = validateVariableLang(rawInstanceName, 'dart') && rawInstanceName !== clientName ? rawInstanceName : `${rawInstanceName}Instance`;
   const sendOps = asyncapi.operations().filterBySend();
   const hasSend = sendOps.length > 0;
 

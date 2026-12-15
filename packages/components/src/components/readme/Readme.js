@@ -63,7 +63,7 @@ export function Readme({ asyncapi, params, language }) {
 
   const server = getServer(asyncapi.servers(), params.server);
   const info = getInfo(asyncapi);
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, language);
   const title = getTitle(asyncapi);
   const serverUrl = getServerUrl(server);
 

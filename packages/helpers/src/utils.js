@@ -1,3 +1,130 @@
+const { isIdentifierName, isKeyword, isReservedWord } = require('@babel/helper-validator-identifier');
+const { parser: pythonParser } = require('@lezer/python');
+const javaParser = require('java-parser');
+const hljs = require('highlight.js/lib/core');
+const dartLang = require('highlight.js/lib/languages/dart');
+
+hljs.registerLanguage('dart', dartLang);
+
+const extractKeywords = (lang, extraReserved = []) => {
+  const { keywords = {} } = hljs.getLanguage(lang) || {};
+  const list = [
+    ...(Array.isArray(keywords.keyword) ? keywords.keyword : []),
+    ...(Array.isArray(keywords.literal) ? keywords.literal : []),
+    ...extraReserved,
+  ];
+  return new Set(list.map((kw) => kw.trim()).filter(Boolean));
+};
+
+const isValidPythonIdentifier = (name) => {
+  const tree = pythonParser.parse(`${name} = 1`);
+  let hasError = false;
+  tree.iterate({
+    enter: (node) => {
+      if (node.type.isError) {
+        hasError = true;
+      }
+    },
+  });
+  const stmt = tree.topNode.firstChild;
+  const varNode = stmt && stmt.name === 'AssignStatement' ? stmt.firstChild : null;
+  return !hasError && Boolean(varNode && varNode.name === 'VariableName' && varNode.from === 0 && varNode.to === name.length);
+};
+
+const isValidJavaIdentifier = (name) => {
+  if ((/\s/).test(name)) {
+    return false;
+  }
+  try {
+    javaParser.parse(`class ${name} {}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const LANGUAGE_RULES = {
+  javascript: {
+    validate: (name) => isIdentifierName(name) && !isKeyword(name) && !isReservedWord(name, true),
+    invalidCharRegex: /[^\p{ID_Continue}$]+/gu,
+  },
+  python: {
+    validate: isValidPythonIdentifier,
+    invalidCharRegex: /[^\p{ID_Continue}]+/gu,
+  },
+  java: {
+    validate: isValidJavaIdentifier,
+    invalidCharRegex: /[^\p{L}\p{N}_$]+/gu,
+  },
+  dart: {
+    keywords: extractKeywords('dart', ['false', 'null', 'true']),
+    pattern: /^[a-zA-Z_$][a-zA-Z0-9_$]*$/,
+    invalidCharRegex: /[^a-zA-Z0-9_$]+/g,
+  },
+};
+
+const normalizeLanguage = (lang) => {
+  if (typeof lang !== 'string') {
+    return null;
+  }
+  const lower = lang.toLowerCase();
+  return lower === 'typescript' ? 'javascript' : lower;
+};
+
+const resolveLanguageRule = (lang) => {
+  const key = normalizeLanguage(lang);
+  if (!key || !LANGUAGE_RULES[key]) {
+    throw new Error(`Unsupported language: ${lang}`);
+  }
+  return LANGUAGE_RULES[key];
+};
+
+/**
+ * Validate whether a string is a valid, non-reserved variable/class identifier in the given language.
+ *
+ * @param {string} name - The identifier candidate to validate.
+ * @param {string} [lang='javascript'] - Target language ('javascript', 'typescript', 'python', 'java', 'dart').
+ * @returns {boolean} True if `name` is a valid, non-reserved identifier in `lang`.
+ * @throws {Error} When `lang` is not a supported language.
+ */
+const validateVariableLang = (name, lang = 'javascript') => {
+  const rule = resolveLanguageRule(lang);
+  if (typeof name !== 'string' || name.length === 0) {
+    return false;
+  }
+  if (rule.validate) {
+    return rule.validate(name);
+  }
+  return rule.pattern.test(name) && !rule.keywords.has(name);
+};
+
+/**
+ * Sanitize an arbitrary string into a valid identifier for the target language.
+ *
+ * @param {string} rawName - Raw name (e.g. AsyncAPI info.title or customClientName).
+ * @param {string} lang - Target language.
+ * @returns {string} A valid identifier in `lang`.
+ */
+const sanitizeIdentifier = (rawName, lang) => {
+  const rule = resolveLanguageRule(lang);
+  const parts = String(rawName)
+    .split(rule.invalidCharRegex)
+    .filter(Boolean);
+
+  let candidate = parts
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+
+  if (!candidate) {
+    candidate = 'Client';
+  }
+  const isDartPrivate = normalizeLanguage(lang) === 'dart' && candidate.startsWith('_');
+  if (!validateVariableLang(candidate, lang) || isDartPrivate) {
+    candidate = `Client${candidate}`;
+  }
+  return candidate;
+};
+
 /**
  * Validate and retrieve the AsyncAPI info object from an AsyncAPI document.
  *
@@ -38,32 +165,33 @@ const getTitle = asyncapi => {
   if (title === '') {
     throw new Error('AsyncAPI document title cannot be an empty string.');
   }
-  
+
   return title;
 };
 /**
- * Get client name from AsyncAPI info.title or uses a custom name if provided.
+ * Get client name from AsyncAPI info.title or uses a custom name if provided,
+ * sanitized to be a valid identifier in the target language.
  *
- * @param {object} info - The AsyncAPI info object.
+ * @param {object} asyncapi - The AsyncAPI document object.
  * @param {boolean} appendClientSuffix - Whether to append "Client" to the generated name
  * @param {string} [customClientName] - Optional custom client name to use instead of generating from title
- * 
+ * @param {string} [lang='javascript'] - Target language for identifier validation
+ *
  * @returns {string} The formatted client name, either the custom name or a generated name based on the title
  */
-const getClientName = (asyncapi, appendClientSuffix, customClientName) => {
+const getClientName = (asyncapi, appendClientSuffix, customClientName, lang = 'javascript') => {
   if (customClientName) {
-    return customClientName;
+    return sanitizeIdentifier(customClientName, lang);
   }
   const title = getTitle(asyncapi);
-  const baseName = `${title.replace(/\s+/g, '') // Remove all spaces
-    .replace(/^./, char => char.toUpperCase())}`; // Make the first letter uppercase
+  const baseName = sanitizeIdentifier(title, lang);
   return appendClientSuffix ? `${baseName}Client` : baseName;
 };
 
 /**
  * Convert a camelCase or PascalCase string to snake_case.
  * If the string is already in snake_case, it will be returned unchanged.
- * 
+ *
  * @param {string} camelStr - The string to convert to snake_case
  * @returns {string} The converted snake_case string
  */
@@ -91,6 +219,7 @@ const upperFirst = (inputStr) => {
 
 module.exports = {
   getClientName,
+  validateVariableLang,
   getTitle,
   getInfo,
   toSnakeCase,

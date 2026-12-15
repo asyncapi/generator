@@ -1,5 +1,5 @@
 import { File } from '@asyncapi/generator-react-sdk';
-import { getClientName, toSnakeCase } from '@asyncapi/generator-helpers';
+import { getClientName, toSnakeCase, validateVariableLang } from '@asyncapi/generator-helpers';
 import { Imports, Handlers, OutgoingProcessor } from '@asyncapi/generator-components';
 import { Main } from '../components/Main';
 
@@ -12,8 +12,9 @@ import { Main } from '../components/Main';
  * @returns {JSX.Element} A `File` component containing the generated example.
  */
 export default function ({ asyncapi, params }) {
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
-  const instanceName = toSnakeCase(clientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'python');
+  const rawInstanceName = toSnakeCase(clientName);
+  const instanceName = validateVariableLang(rawInstanceName, 'python') && rawInstanceName !== clientName ? rawInstanceName : `${rawInstanceName}_instance`;
   const operations = asyncapi.operations();
   const sendOps = operations.filterBySend();
   const receiveOps = operations.filterByReceive();

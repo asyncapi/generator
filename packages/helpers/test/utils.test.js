@@ -1,6 +1,6 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst } = require('@asyncapi/generator-helpers');
+const { getClientName, validateVariableLang, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
@@ -247,5 +247,74 @@ describe('upperFirst', () => {
     const actualResult = upperFirst('a');
     const expectedResult = 'A';
     expect(actualResult).toBe(expectedResult);
+  });
+});
+
+describe('validateVariableLang', () => {
+  it.each([
+    ['MyClient', 'javascript', true],
+    ['$Client_1', 'javascript', true],
+    ['MyClient', 'typescript', true],
+    ['my_client_1', 'python', true],
+    ['MyClient', 'java', true],
+    ['$MyClient', 'java', true],
+    ['MyClient', 'dart', true],
+    ['$MyClient', 'dart', true],
+  ])('should return true for valid identifier %s in %s', (name, lang, expected) => {
+    expect(validateVariableLang(name, lang)).toBe(expected);
+  });
+
+  it.each([
+    ['123Service', 'javascript'],
+    ['my-service-api', 'javascript'],
+    ['my.service', 'javascript'],
+    ['class', 'javascript'],
+    ['await', 'typescript'],
+    ['123Service', 'python'],
+    ['$Client', 'python'],
+    ['def', 'python'],
+    ['None', 'python'],
+    ['123Service', 'java'],
+    ['_', 'java'],
+    ['implements', 'java'],
+    ['123Service', 'dart'],
+    ['rethrow', 'dart'],
+    ['', 'javascript'],
+    [null, 'javascript'],
+  ])('should return false for invalid or reserved identifier %s in %s', (name, lang) => {
+    expect(validateVariableLang(name, lang)).toBe(false);
+  });
+
+  it('should throw an error for unsupported language', () => {
+    expect(() => validateVariableLang('MyClient', 'rust')).toThrow('Unsupported language: rust');
+  });
+});
+
+describe('getClientName identifier sanitization across languages', () => {
+  const parseDocWithTitle = async (title) => {
+    const spec = `asyncapi: 3.0.0\ninfo:\n  title: ${JSON.stringify(title)}\n  version: 1.0.0\n`;
+    const { document } = await parser.parse(spec);
+    return document;
+  };
+
+  it.each([
+    ['my-service-api', false, 'javascript', 'MyServiceApi'],
+    ['my.dot.service', true, 'java', 'MyDotServiceClient'],
+    ['123 Service', false, 'dart', 'Client123Service'],
+    ['123 Service', true, 'python', 'Client123ServiceClient'],
+    ['class', false, 'javascript', 'Class'],
+    ['---', false, 'javascript', 'Client'],
+    ['my$service', false, 'python', 'MyService'],
+    ['my$service', false, 'javascript', 'My$service'],
+    ['_leadingUnderscore', false, 'dart', 'Client_leadingUnderscore'],
+    ['_', false, 'java', 'Client_'],
+  ])('should sanitize title %s (suffix=%s, lang=%s) to %s', async (title, appendSuffix, lang, expected) => {
+    const doc = await parseDocWithTitle(title);
+    expect(getClientName(doc, appendSuffix, '', lang)).toBe(expected);
+  });
+
+  it('should sanitize invalid customClientName', async () => {
+    const doc = await parseDocWithTitle('Valid Title');
+    expect(getClientName(doc, false, '123-custom-client', 'java')).toBe('Client123CustomClient');
   });
 });

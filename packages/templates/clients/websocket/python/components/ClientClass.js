@@ -9,7 +9,7 @@ export function ClientClass({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
   const title = getTitle(asyncapi);
   const queryParams = getQueryParams(asyncapi.channels());
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'python');
   const serverUrl = getServerUrl(server);
   const operations = asyncapi.operations();
   const sendOperations = operations.filterBySend();

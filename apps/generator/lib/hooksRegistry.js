@@ -73,7 +73,7 @@ async function registerConfigHooks(hooks, templateDir, templateConfig) {
   const configHooks = templateConfig.hooks;
   const DEFAULT_MODULES_DIR = 'node_modules';
 
-  if (typeof configHooks !== 'object' || !Object.keys(configHooks).length > 0) return;
+  if (!configHooks || typeof configHooks !== 'object' || Object.keys(configHooks).length === 0) return;
 
   const promises = Object.keys(configHooks).map(async hooksModuleName => {
     let mod;

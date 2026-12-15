@@ -108,6 +108,18 @@ describe('hooksRegistry', () => {
       expect(result).toBeUndefined();
       expect(hooks).toEqual({}); 
     });
+
+    it('handles null hooks in config without throwing', async () => {
+      const result = await registerConfigHooks(hooks, '', { hooks: null });
+      expect(result).toBeUndefined();
+      expect(hooks).toEqual({});
+    });
+
+    it('handles non-object hooks in config without throwing', async () => {
+      const result = await registerConfigHooks(hooks, '', { hooks: 'not-an-object' });
+      expect(result).toBeUndefined();
+      expect(hooks).toEqual({});
+    });
   });
 
   describe('addHooks', () => {

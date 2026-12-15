@@ -27,8 +27,8 @@ const isValidPythonIdentifier = (name) => {
     },
   });
   const stmt = tree.topNode.firstChild;
-  const varNode = stmt && stmt.name === 'AssignStatement' ? stmt.firstChild : null;
-  return !hasError && Boolean(varNode && varNode.name === 'VariableName' && varNode.from === 0 && varNode.to === name.length);
+  const varNode = stmt?.name === 'AssignStatement' ? stmt.firstChild : null;
+  return !hasError && varNode?.name === 'VariableName' && varNode.from === 0 && varNode.to === name.length;
 };
 
 const isValidJavaIdentifier = (name) => {

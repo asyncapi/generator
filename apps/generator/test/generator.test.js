@@ -289,6 +289,7 @@ describe('Generator', () => {
       templateConfigLoader.loadTemplateConfig.mockReturnValue({});
       mockMethods(gen);
       gen.renderFile = jest.fn().mockResolvedValue('rendered output');
+      util.exists.mockResolvedValue(true);
       const result = await gen.generate(dummyYAML);
 
       expect(gen.launchHook).not.toHaveBeenCalledWith('generate:after');

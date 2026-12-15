@@ -505,6 +505,14 @@ describe('Generator', () => {
       await gen.launchHook('test-hooks');
       expect(iteration).toStrictEqual(2);
     });
+
+    it('excludes disabled hooks from the resolved results array', async () => {
+      const gen = new Generator('testTemplate', __dirname, { disabledHooks: { 'test-hooks': ['firstHook'] } });
+      gen.hooks = { 'test-hooks': [function firstHook() { return 'first'; }, function secondHook() { return 'correct'; }] };
+      const results = await gen.launchHook('test-hooks', {});
+      expect(results).toStrictEqual(['correct']);
+      expect(results[0]).toStrictEqual('correct');
+    });
   });
 
   describe('#isHookAvailable', () => {

@@ -1029,11 +1029,14 @@ class Generator {
 
     const hooks = this.hooks[hookName];
     if (!Array.isArray(hooks)) return;
-    const promises = hooks.map(async (hook) => {
-      if (typeof hook !== 'function') return;
-      if (disabledHooks.includes(hook.name)) return;
-      return await hook(this, hookArguments);
-    }).filter(Boolean);
+    // Filter hooks before mapping so disabled and non-function entries
+    // do not contribute `undefined` to the resolved results array. The
+    // previous `.filter(Boolean)` ran on promise objects (always truthy)
+    // and so never dropped anything, which let disabled hooks pollute
+    // callers that read `filenamesFromHooks[0]`.
+    const promises = hooks
+      .filter((hook) => typeof hook === 'function' && !disabledHooks.includes(hook.name))
+      .map((hook) => hook(this, hookArguments));
 
     return Promise.all(promises);
   }

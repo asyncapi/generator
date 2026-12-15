@@ -21,7 +21,13 @@ const websocketCloseConfig = {
   python: {
     methodLogic: `self._stop_event.set()
 if self.ws_app:
-    self.ws_app.close()
+    # Only close when the socket is actually connected. Closing
+    # mid-handshake severs the app's socket reference while the
+    # handshake still completes, orphaning the connection; the
+    # connect() on_open guard shuts such a late startup down instead.
+    sock = getattr(self.ws_app, "sock", None)
+    if sock is not None and sock.connected:
+        self.ws_app.close()
     print("WebSocket connection closed.")`
   },
   javascript: {

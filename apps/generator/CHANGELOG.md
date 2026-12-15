@@ -1,5 +1,13 @@
 # @asyncapi/generator
 
+## 3.5.6
+
+### Patch Changes
+
+- 8a7c108: WebSocket client templates: Python. The `Connect` and `CloseConnection` components now give each connection its own stop event and app, so a closed client can reconnect without stale or late-starting workers leaving orphaned connections. Callbacks from a replaced connection no longer reach the user's handlers.
+- Updated dependencies [8a7c108]
+  - @asyncapi/generator-components@0.9.4
+
 ## 3.5.5
 
 ### Patch Changes

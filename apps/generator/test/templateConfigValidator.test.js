@@ -365,5 +365,42 @@ describe('Template Configuration Validator', () => {
 
       expect(() => validateTemplateConfig(templateConfig, templateParams, asyncapiDocument)).toThrow('Server "dummy-mqtt" uses the mqtt protocol but this template only supports the following ones: myprotocol.');
     });
+
+    it('should throw error when parameters is an empty object and unknown param is provided', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        parameters: {}
+      };
+      const templateParams = { foo: 'bar' };
+
+      expect(() => validateTemplateConfig(templateConfig, templateParams, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
+    });
+
+    it('should pass when parameters is an empty object and no params are provided', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        parameters: {}
+      };
+
+      expect(() => validateTemplateConfig(templateConfig, {}, asyncapiDocument)).not.toThrow();
+    });
+
+    it('should throw error when conditionalGeneration validation is null or an array', () => {
+      const withNull = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'test.js': { subject: 'info.title', validation: null }
+        }
+      };
+      const withArray = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'test.js': { subject: 'info.title', validation: [] }
+        }
+      };
+
+      expect(() => validateTemplateConfig(withNull, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: null');
+      expect(() => validateTemplateConfig(withArray, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: ');
+    });
   });
 });

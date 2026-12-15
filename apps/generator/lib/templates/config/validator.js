@@ -105,7 +105,7 @@ function isProvidedParameterSupported(configParams, templateParams) {
   const wrongParams = Object.keys(templateParams || {}).filter(key => !configParams?.[key]);
 
   if (!wrongParams.length) return;
-  if (!configParams) throw new Error('This template doesn\'t have any params.');
+  if (!configParams || !Object.keys(configParams).length) throw new Error('This template doesn\'t have any params.');
 
   let suggestionsString = '';
 
@@ -189,7 +189,7 @@ function validateConditionalGeneration(conditionalGeneration) {
       throw new Error(`Invalid 'parameter' for ${fileName}: ${parameter}`);
     if (subject && parameter)
       throw new Error(`Both 'subject' and 'parameter' cannot be defined for ${fileName}`);
-    if (typeof validation !== 'object')
+    if (!validation || typeof validation !== 'object' || Array.isArray(validation))
       throw new Error(`Invalid 'validation' object for ${fileName}: ${validation}`);
     def.validate = ajv.compile(validation);
   }

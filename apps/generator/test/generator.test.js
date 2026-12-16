@@ -541,4 +541,44 @@ describe('Generator', () => {
       expect(gen.isHookAvailable('string-test-hooks')).toStrictEqual(false);
     });
   });
+
+  describe('#generateSeparateFiles', () => {
+    it('throws before writing when normalized split filenames collide', async () => {
+      const gen = new Generator('testTemplate', path.join(__dirname, 'out'));
+      gen.templateContentDir = path.join(__dirname, 'tpl');
+      gen.renderAndWriteToFile = jest.fn().mockResolvedValue();
+      gen.shouldOverwriteFile = jest.fn().mockResolvedValue(true);
+
+      const channels = {
+        'orders/created': { id: 'ordersCreated' },
+        'orders-created': { id: 'ordersDashed' },
+      };
+
+      await expect(
+        gen.generateSeparateFiles({}, channels, 'channel', '$$channel$$.js', gen.templateContentDir)
+      ).rejects.toThrow('Split-file output collision for $$channel$$ in "$$channel$$.js": "orders/created" and "orders-created" both resolve to "orders-created.js".');
+
+      expect(gen.renderAndWriteToFile).not.toHaveBeenCalled();
+    });
+
+    it('renders all files when split filenames are distinct', async () => {
+      const gen = new Generator('testTemplate', path.join(__dirname, 'out'));
+      gen.templateContentDir = path.join(__dirname, 'tpl');
+      gen.renderAndWriteToFile = jest.fn().mockResolvedValue();
+      gen.shouldOverwriteFile = jest.fn().mockResolvedValue(true);
+
+      const channels = {
+        'orders/created': { id: 'ordersCreated' },
+        'users/updated': { id: 'usersUpdated' },
+      };
+
+      await gen.generateSeparateFiles({}, channels, 'channel', '$$channel$$.js', gen.templateContentDir);
+
+      expect(gen.renderAndWriteToFile).toHaveBeenCalledTimes(2);
+      expect(gen.renderAndWriteToFile.mock.calls.map(c => path.basename(c[2]))).toEqual([
+        'orders-created.js',
+        'users-updated.js',
+      ]);
+    });
+  });
 });

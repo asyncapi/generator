@@ -809,40 +809,16 @@ class Generator {
   }
 
   /**
-   * Generates all the files for each in array
+   * Resolves the output path for a separated component/channel file.
    *
    * @private
-   * @param  {AsyncAPIDocument} asyncapiDocument AsyncAPI document to use as the source.
-   * @param  {Array} array The components/channels to generate the separeted files for.
-   * @param  {String} template The template filename to replace.
-   * @param  {String} fileName Name of the file to generate for each security schema.
-   * @param  {String} baseDir Base directory of the given file name.
-   * @returns {Promise}
-   */
-  async generateSeparateFiles(asyncapiDocument, array, template, fileName, baseDir) {
-    const promises = [];
-
-    Object.keys(array).forEach((name) => {
-      const component = array[name];
-      promises.push(this.generateSeparateFile(asyncapiDocument, name, component, template, fileName, baseDir));
-    });
-
-    return Promise.all(promises);
-  }
-
-  /**
-   * Generates a file for a component/channel
-   *
-   * @private
-   * @param  {AsyncAPIDocument} asyncapiDocument AsyncAPI document to use as the source.
    * @param  {String} name The name of the component (filename to use)
-   * @param  {Object} component The component/channel object used to generate the file.
    * @param  {String} template The template filename to replace.
    * @param  {String} fileName Name of the file to generate for each security schema.
    * @param  {String} baseDir Base directory of the given file name.
-   * @returns {Promise}
+   * @returns {Promise<String>} Resolved target file path.
    */
-  async generateSeparateFile(asyncapiDocument, name, component, template, fileName, baseDir) {
+  async resolveSeparateFileTarget(name, template, fileName, baseDir) {
     const relativeBaseDir = path.relative(this.templateContentDir, baseDir);
 
     const setFileTemplateNameHookName = 'setFileTemplateName';
@@ -856,7 +832,64 @@ class Generator {
     }
 
     const newFileName = fileName.replace(`\$\$${template}\$\$`, filename);
-    const targetFile = path.resolve(this.targetDir, relativeBaseDir, newFileName);
+    return path.resolve(this.targetDir, relativeBaseDir, newFileName);
+  }
+
+  /**
+   * Generates all the files for each in array
+   *
+   * @private
+   * @param  {AsyncAPIDocument} asyncapiDocument AsyncAPI document to use as the source.
+   * @param  {Array} array The components/channels to generate the separeted files for.
+   * @param  {String} template The template filename to replace.
+   * @param  {String} fileName Name of the file to generate for each security schema.
+   * @param  {String} baseDir Base directory of the given file name.
+   * @returns {Promise}
+   */
+  async generateSeparateFiles(asyncapiDocument, array, template, fileName, baseDir) {
+    const names = Object.keys(array);
+    const targets = await Promise.all(
+      names.map(async (name) => ({
+        name,
+        component: array[name],
+        targetFile: await this.resolveSeparateFileTarget(name, template, fileName, baseDir),
+      }))
+    );
+
+    const seenTargets = new Map();
+    for (const { name, targetFile } of targets) {
+      const existingName = seenTargets.get(targetFile);
+      if (existingName !== undefined) {
+        const relativeTarget = path.relative(this.targetDir, targetFile);
+        throw new Error(
+          `Split-file output collision for $$${template}$$ in "${fileName}": "${existingName}" and "${name}" both resolve to "${relativeTarget}".`
+        );
+      }
+      seenTargets.set(targetFile, name);
+    }
+
+    return Promise.all(
+      targets.map(({ name, component, targetFile }) =>
+        this.generateSeparateFile(asyncapiDocument, name, component, template, fileName, baseDir, targetFile)
+      )
+    );
+  }
+
+  /**
+   * Generates a file for a component/channel
+   *
+   * @private
+   * @param  {AsyncAPIDocument} asyncapiDocument AsyncAPI document to use as the source.
+   * @param  {String} name The name of the component (filename to use)
+   * @param  {Object} component The component/channel object used to generate the file.
+   * @param  {String} template The template filename to replace.
+   * @param  {String} fileName Name of the file to generate for each security schema.
+   * @param  {String} baseDir Base directory of the given file name.
+   * @param  {String} [resolvedTargetFile] Pre-resolved output file path.
+   * @returns {Promise}
+   */
+  async generateSeparateFile(asyncapiDocument, name, component, template, fileName, baseDir, resolvedTargetFile) {
+    const targetFile = resolvedTargetFile || await this.resolveSeparateFileTarget(name, template, fileName, baseDir);
     const relativeTargetFile = path.relative(this.targetDir, targetFile);
     const shouldOverwriteFile = await this.shouldOverwriteFile(relativeTargetFile);
     if (!shouldOverwriteFile) return;

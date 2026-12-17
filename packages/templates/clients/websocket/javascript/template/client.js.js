@@ -18,7 +18,7 @@ export default function ({ asyncapi, params, originalAsyncAPI }) {
   const server = getServer(asyncapi.servers(), params.server);
   const info = getInfo(asyncapi);
   const title = getTitle(asyncapi);
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'javascript');
   const serverUrl = getServerUrl(server);
   const sendOperations = asyncapi.operations().filterBySend();
   const asyncapiFileExtension = (() => {

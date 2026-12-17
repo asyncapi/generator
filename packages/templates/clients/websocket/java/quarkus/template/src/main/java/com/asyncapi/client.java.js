@@ -9,7 +9,7 @@ export default async function ({ asyncapi, params }) {
   const info = getInfo(asyncapi);
   const title = getTitle(asyncapi);
   const queryParams = getQueryParams(asyncapi.channels());
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'java');
   const operations = asyncapi.operations();
   const clientJavaName = `${clientName}.java`;
   const pathName = getServerPathname(server);

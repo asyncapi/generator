@@ -279,6 +279,12 @@ describe('toSingleLine', () => {
     expect(actualResult).toBe(expectedResult);
   });
 
+  it('should replace CRLF and lone carriage return line breaks with a space', () => {
+    const actualResult = toSingleLine('first line\r\nsecond line\rthird line');
+    const expectedResult = 'first line second line third line';
+    expect(actualResult).toBe(expectedResult);
+  });
+
   it('should leave a string without line feeds unchanged', () => {
     const actualResult = toSingleLine('single line');
     const expectedResult = 'single line';

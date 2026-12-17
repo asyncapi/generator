@@ -113,7 +113,7 @@ const toKebabCase = (inputStr) => {
 };
 
 /**
- * Turn a multiline string into a single line: every line feed becomes a space.
+ * Turn a multiline string into a single line: every line break (`\n`, `\r\n` or `\r`) becomes a space.
  *
  * @param {string} inputStr - The string to put on one line
  * @returns {string} The string on one line. A falsy value, such as `undefined` or an empty string, is returned unchanged
@@ -122,7 +122,8 @@ const toSingleLine = (inputStr) => {
   if (!inputStr) {
     return inputStr;
   }
-  return inputStr.replaceAll('\n', ' ');
+  // Why: YAML loading normalizes line breaks to \n, but a JSON document or a YAML "\r\n" escape keeps \r.
+  return inputStr.replaceAll(/\r?\n|\r/g, ' ');
 };
 
 /**

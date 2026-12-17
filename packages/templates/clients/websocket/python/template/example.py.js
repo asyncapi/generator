@@ -14,7 +14,10 @@ import { Main } from '../components/Main';
 export default function ({ asyncapi, params }) {
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'python');
   const rawInstanceName = toSnakeCase(clientName);
-  const instanceName = validateVariableLang(rawInstanceName, 'python') && rawInstanceName !== clientName ? rawInstanceName : `${rawInstanceName}_instance`;
+  const reservedBindings = new Set(['my_message_handler', 'my_error_handler', 'main', clientName]);
+  const instanceName = validateVariableLang(rawInstanceName, 'python') && !reservedBindings.has(rawInstanceName)
+    ? rawInstanceName
+    : `${rawInstanceName}_instance`;
   const operations = asyncapi.operations();
   const sendOps = operations.filterBySend();
   const receiveOps = operations.filterByReceive();

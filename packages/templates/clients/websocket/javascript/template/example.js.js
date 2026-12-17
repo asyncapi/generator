@@ -14,7 +14,10 @@ import { Main } from '../components/Main';
 export default function ({ asyncapi, params }) {
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'javascript');
   const rawInstanceName = lowerFirst(clientName);
-  const instanceName = validateVariableLang(rawInstanceName, 'javascript') && rawInstanceName !== clientName ? rawInstanceName : `${rawInstanceName}Instance`;
+  const reservedBindings = new Set(['myMessageHandler', 'myErrorHandler', 'main', clientName]);
+  const instanceName = validateVariableLang(rawInstanceName, 'javascript') && !reservedBindings.has(rawInstanceName)
+    ? rawInstanceName
+    : `${rawInstanceName}Instance`;
   const sendOps = asyncapi.operations().filterBySend();
   const hasSend = sendOps.length > 0;
 

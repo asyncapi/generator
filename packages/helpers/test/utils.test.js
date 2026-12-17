@@ -257,6 +257,7 @@ describe('validateVariableLang', () => {
     ['MyClient', 'typescript', true],
     ['my_client_1', 'python', true],
     ['print', 'python', true],
+    ['a\u00B7b', 'python', true],
     ['MyClient', 'java', true],
     ['$MyClient', 'java', true],
     ['MyClient', 'dart', true],
@@ -280,6 +281,7 @@ describe('validateVariableLang', () => {
     ['$Client', 'python'],
     ['def', 'python'],
     ['None', 'python'],
+    ['a\u037Ab', 'python'],
     ['123Service', 'java'],
     ['Foo/*x*/', 'java'],
     ['_', 'java'],
@@ -315,6 +317,7 @@ describe('getClientName identifier sanitization across languages', () => {
     ['my$service', false, 'javascript', 'My$service'],
     ['_leadingUnderscore', false, 'dart', 'Client_leadingUnderscore'],
     ['_', false, 'java', 'Client_'],
+    ['a\u037Ab', false, 'python', 'AB'],
   ])('should sanitize title %s (suffix=%s, lang=%s) to %s', async (title, appendSuffix, lang, expected) => {
     const doc = await parseDocWithTitle(title);
     expect(getClientName(doc, appendSuffix, '', lang)).toBe(expected);

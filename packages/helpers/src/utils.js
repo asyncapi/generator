@@ -22,7 +22,12 @@ const extractKeywords = (lang, extraReserved = []) => {
   return new Set(list.map((kw) => kw.trim()).filter(Boolean));
 };
 
+const PYTHON_XID_REGEX = /^[\p{XID_Start}_]\p{XID_Continue}*$/u;
+
 const isValidPythonIdentifier = (name) => {
+  if (!PYTHON_XID_REGEX.test(name)) {
+    return false;
+  }
   const prefix = 'def ';
   const tree = pythonParser.parse(`${prefix}${name}(): pass`);
   let hasError = false;
@@ -68,7 +73,7 @@ const LANGUAGE_RULES = {
   },
   python: {
     validate: isValidPythonIdentifier,
-    invalidCharRegex: /[^\p{ID_Continue}]+/gu,
+    invalidCharRegex: /[^\p{XID_Continue}]+/gu,
   },
   java: {
     validate: isValidJavaIdentifier,

@@ -376,6 +376,15 @@ describe('Template Configuration Validator', () => {
       expect(() => validateTemplateConfig(templateConfig, templateParams, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
     });
 
+    it('should throw error when parameters is an empty object and prototype-inherited key is provided', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        parameters: {}
+      };
+
+      expect(() => validateTemplateConfig(templateConfig, { toString: 'bar' }, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
+    });
+
     it('should pass when parameters is an empty object and no params are provided', () => {
       const templateConfig = {
         ...v2TemplateConfig,

@@ -102,7 +102,9 @@ function getParamSuggestion(wrongParam, configParams) {
  * @param {Object} templateParams All parameters provided to generator
  */
 function isProvidedParameterSupported(configParams, templateParams) {
-  const wrongParams = Object.keys(templateParams || {}).filter(key => !configParams?.[key]);
+  const wrongParams = Object.keys(templateParams || {}).filter(
+    key => !Object.hasOwn(configParams || {}, key) || !configParams[key]
+  );
 
   if (!wrongParams.length) return;
   if (!configParams || !Object.keys(configParams).length) throw new Error('This template doesn\'t have any params.');

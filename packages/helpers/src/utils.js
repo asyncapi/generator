@@ -218,7 +218,7 @@ const getClientName = (asyncapi, appendClientSuffix, customClientName, lang = 'j
  */
 const toSnakeCase = (inputStr) => {
   return inputStr
-    .replace(/[^\p{L}\p{N}_]+/gu, ' ')
+    .replace(/[^\p{L}\p{Nd}_]+/gu, ' ')
     .split(/ |\B(?=\p{Lu})/u)
     .map((word) => word.toLowerCase())
     .join('_');

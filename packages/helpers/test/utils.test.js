@@ -330,8 +330,9 @@ describe('getClientName identifier sanitization across languages', () => {
     expect(getClientName(doc, false, 'myCustomClient', 'javascript')).toBe('myCustomClient');
   });
 
-  it('should preserve non-ASCII Unicode letters in toSnakeCase', () => {
+  it('should preserve non-ASCII Unicode letters and strip non-decimal numbers in toSnakeCase', () => {
     expect(toSnakeCase('Αβγ')).toBe('αβγ');
     expect(toSnakeCase('Café')).toBe('café');
+    expect(toSnakeCase('send²')).toBe('send_');
   });
 });

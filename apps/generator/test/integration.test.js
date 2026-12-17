@@ -277,4 +277,19 @@ describe('Integration testing generateFromFile() to make sure the result of the 
     expect(result).toHaveProperty('content');
     expect(result.content).toContain('App name is: **Dummy example with all spec features included**');
   });
+
+  it('should return an array of rendered results when entrypoint renders multiple File components', async () => {
+    const generator = new Generator(reactTemplate, null, {
+      entrypoint: 'models.js',
+      output: 'string',
+      templateParams: { version: 'v1', mode: 'production', singleFile: 'false', singleFolder: 'false' }
+    });
+    const result = await generator.generateFromFile(dummySpecPath);
+    expect(Array.isArray(result)).toBe(true);
+    expect(result.length).toBeGreaterThan(1);
+    for (const file of result) {
+      expect(file).toHaveProperty('content');
+      expect(typeof file.content).toBe('string');
+    }
+  });
 });

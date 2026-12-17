@@ -14,12 +14,18 @@ import { Main } from '../components/Main';
 export default function ({ asyncapi, params }) {
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'javascript');
   const rawInstanceName = lowerFirst(clientName);
-  const reservedBindings = new Set(['myMessageHandler', 'myErrorHandler', 'main', clientName]);
+  const sendOps = asyncapi.operations().filterBySend();
+  const hasSend = sendOps.length > 0;
+  const reservedBindings = new Set([
+    'myMessageHandler',
+    'myErrorHandler',
+    'main',
+    clientName,
+    ...(hasSend ? ['outgoingProcessor'] : []),
+  ]);
   const instanceName = validateVariableLang(rawInstanceName, 'javascript') && !reservedBindings.has(rawInstanceName)
     ? rawInstanceName
     : `${rawInstanceName}Instance`;
-  const sendOps = asyncapi.operations().filterBySend();
-  const hasSend = sendOps.length > 0;
 
   return (
     <File name={params.exampleFileName}>

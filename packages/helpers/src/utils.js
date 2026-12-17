@@ -1,4 +1,10 @@
-const { isIdentifierName, isKeyword, isReservedWord } = require('@babel/helper-validator-identifier');
+const {
+  isIdentifierName,
+  isKeyword,
+  isReservedWord,
+  isStrictReservedWord,
+  isStrictBindReservedWord,
+} = require('@babel/helper-validator-identifier');
 const { parser: pythonParser } = require('@lezer/python');
 const javaParser = require('java-parser');
 const hljs = require('highlight.js/lib/core');
@@ -52,7 +58,12 @@ const isValidJavaIdentifier = (name) => {
 
 const LANGUAGE_RULES = {
   javascript: {
-    validate: (name) => isIdentifierName(name) && !isKeyword(name) && !isReservedWord(name, true),
+    validate: (name) =>
+      isIdentifierName(name)
+      && !isKeyword(name)
+      && !isReservedWord(name, true)
+      && !isStrictReservedWord(name, true)
+      && !isStrictBindReservedWord(name, true),
     invalidCharRegex: /[^\p{ID_Continue}$]+/gu,
   },
   python: {
@@ -112,6 +123,9 @@ const validateVariableLang = (name, lang = 'javascript') => {
  * @param {string} lang - Target language.
  * @returns {string} A valid identifier in `lang`.
  */
+const isDartPrivateIdentifier = (name, lang) =>
+  normalizeLanguage(lang) === 'dart' && name.startsWith('_');
+
 const sanitizeIdentifier = (rawName, lang) => {
   const rule = resolveLanguageRule(lang);
   const parts = String(rawName)
@@ -125,8 +139,7 @@ const sanitizeIdentifier = (rawName, lang) => {
   if (!candidate) {
     candidate = 'Client';
   }
-  const isDartPrivate = normalizeLanguage(lang) === 'dart' && candidate.startsWith('_');
-  if (!validateVariableLang(candidate, lang) || isDartPrivate) {
+  if (!validateVariableLang(candidate, lang) || isDartPrivateIdentifier(candidate, lang)) {
     candidate = `Client${candidate}`;
   }
   return candidate;
@@ -188,7 +201,8 @@ const getTitle = asyncapi => {
  */
 const getClientName = (asyncapi, appendClientSuffix, customClientName, lang = 'javascript') => {
   if (customClientName) {
-    return sanitizeIdentifier(customClientName, lang);
+    const isValidCustom = validateVariableLang(customClientName, lang) && !isDartPrivateIdentifier(customClientName, lang);
+    return isValidCustom ? customClientName : sanitizeIdentifier(customClientName, lang);
   }
   const title = getTitle(asyncapi);
   const baseName = sanitizeIdentifier(title, lang);
@@ -204,8 +218,8 @@ const getClientName = (asyncapi, appendClientSuffix, customClientName, lang = 'j
  */
 const toSnakeCase = (inputStr) => {
   return inputStr
-    .replace(/\W+/g, ' ')
-    .split(/ |\B(?=[A-Z])/)
+    .replace(/[^\p{L}\p{N}_]+/gu, ' ')
+    .split(/ |\B(?=\p{Lu})/u)
     .map((word) => word.toLowerCase())
     .join('_');
 };

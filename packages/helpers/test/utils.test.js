@@ -270,6 +270,11 @@ describe('validateVariableLang', () => {
     ['my-service-api', 'javascript'],
     ['my.service', 'javascript'],
     ['class', 'javascript'],
+    ['let', 'javascript'],
+    ['interface', 'typescript'],
+    ['yield', 'javascript'],
+    ['eval', 'javascript'],
+    ['arguments', 'typescript'],
     ['await', 'typescript'],
     ['123Service', 'python'],
     ['$Client', 'python'],
@@ -318,5 +323,15 @@ describe('getClientName identifier sanitization across languages', () => {
   it('should sanitize invalid customClientName', async () => {
     const doc = await parseDocWithTitle('Valid Title');
     expect(getClientName(doc, false, '123-custom-client', 'java')).toBe('Client123CustomClient');
+  });
+
+  it('should preserve exact casing when customClientName is already valid', async () => {
+    const doc = await parseDocWithTitle('Valid Title');
+    expect(getClientName(doc, false, 'myCustomClient', 'javascript')).toBe('myCustomClient');
+  });
+
+  it('should preserve non-ASCII Unicode letters in toSnakeCase', () => {
+    expect(toSnakeCase('Αβγ')).toBe('αβγ');
+    expect(toSnakeCase('Café')).toBe('café');
   });
 });

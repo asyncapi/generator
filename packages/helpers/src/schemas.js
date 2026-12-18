@@ -56,6 +56,9 @@ const buildJSDocParam = (field, fieldName, scopePropName, parentSchemas) => {
   // A default value that is a string goes in quotes, also when it is empty or when the property has several types.
   if (typeof defaultValue === 'string') {
     defaultValue = `'${defaultValue}'`;
+  } else if (defaultValue !== undefined) {
+    // An array or an object is written as JSON: as text, an array loses its brackets and an object becomes `[object Object]`.
+    defaultValue = JSON.stringify(defaultValue);
   }
 
   let line = ` * @param {${type}} ${paramName}`;

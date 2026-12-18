@@ -102,6 +102,19 @@ describe('getJSDocParam integration test with AsyncAPI', () => {
       ' * @param {string} options.message.payload.location.city'
     ].join('\n'));
   });
+
+  it('should write a default value that is an array as JSON', () => {
+    const line = getJSDocParam(payload.tags, 'tags', PAYLOAD_SCOPE);
+    expect(line).toBe(' * @param {array} [options.message.payload.tags=["news","urgent"]]');
+  });
+
+  it('should write a default value that is an object as JSON', () => {
+    const lines = getJSDocParam(payload.preferences, 'preferences', PAYLOAD_SCOPE);
+    expect(lines).toBe([
+      ' * @param {object} [options.message.payload.preferences={"pinned":true}]',
+      ' * @param {boolean} options.message.payload.preferences.pinned'
+    ].join('\n'));
+  });
 });
 
 describe('getJSDocType integration test with AsyncAPI', () => {

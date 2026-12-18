@@ -334,6 +334,18 @@ components:
                 type: string
           size:
             type: [integer, number]
+          tags:
+            type: array
+            items:
+              type: string
+            default: [news, urgent]
+          preferences:
+            type: object
+            default:
+              pinned: true
+            properties:
+              pinned:
+                type: boolean
   schemas:
     Thread:
       type: object

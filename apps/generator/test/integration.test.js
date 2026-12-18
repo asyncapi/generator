@@ -78,6 +78,36 @@ describe('Integration testing generateFromFile() to make sure the result of the 
     expect(file).toMatchSnapshot();
   });
 
+  it('preserves existing files when renaming a React output', async () => {
+    const baseDir = generateFolderName();
+    const outputDir = path.join(baseDir, 'models.js');
+    const cleanReactTemplate = await getCleanReactTemplate();
+
+    const existingFile = path.join(baseDir, 'User.ts', 'models.js');
+    const expectedFile = path.join(outputDir, 'User.ts');
+
+    await mkdir(path.dirname(existingFile), { recursive: true });
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(existingFile, 'EXISTING CONTENT');
+
+    const templateFile = path.join(cleanReactTemplate, 'template', 'models.js');
+    const templateContent = tempJsContent
+      .replace('name="temp.md"', 'name="User.ts"')
+      .replace('<Text>Test</Text>', '<Text>GENERATED</Text>');
+
+    await writeFile(templateFile, templateContent);
+
+    const generator = new Generator(cleanReactTemplate, outputDir, {
+      forceWrite: true,
+      compile: true,
+    });
+
+    await generator.generateFromFile(dummySpecPath);
+
+    expect(await readFile(existingFile, 'utf8')).toBe('EXISTING CONTENT');
+    expect((await readFile(expectedFile, 'utf8')).trim()).toBe('GENERATED');
+  });
+
   it('check if the temp.md file is created with compile option true', async () => {
     const outputDir = generateFolderName();
     const cleanReactTemplate = await getCleanReactTemplate();

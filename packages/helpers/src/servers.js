@@ -150,16 +150,19 @@ const getServerProtocol = (server) => {
 };
 
 /**
- * Get the port written in the host of an AsyncAPI server object.
+ * Get the port written in the host of an AsyncAPI server object, with server variables resolved.
  *
  * @param {object} server - The AsyncAPI server object.
  *
- * @returns {number|undefined} - The port as a number (`3000` for the host `localhost:3000`), or `undefined` when the host has no port.
+ * @returns {number|undefined} - The port as a number (`3000` for the host `localhost:3000`, or for the host `localhost:{port}`
+ * when the default value of the `port` server variable is `3000`), or `undefined` when the host has no port.
  */
 const getServerPort = (server) => {
   // Why: an AsyncAPI 3 `host` has no scheme (Server Object, `host`: "The server host name. It MAY include the port."),
   // so `new URL('localhost:3000')` reads `localhost:` as the scheme and reports no port. The digits are read from the text instead.
-  const portMatch = server.host().match(/:(\d+)$/);
+  // Why: the port can be a server variable (Server Object, `host`: "Variable substitutions will be made when a variable
+  // is named in {braces}"), so the digits are read from the host that `getServerHost` returns, with its variables resolved.
+  const portMatch = getServerHost(server).match(/:(\d+)$/);
   if (!portMatch) {
     return undefined;
   }

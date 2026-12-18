@@ -329,6 +329,22 @@ describe('getServerPort integration test with AsyncAPI', () => {
 
     expect(serverPort).toBeUndefined();
   });
+
+  it('should return the default value of a server variable that stands for the port', () => {
+    const server = servers.get('withPortVariable');
+
+    const serverPort = getServerPort(server);
+
+    expect(serverPort).toBe(8443);
+  });
+
+  it('should return undefined when the server variable that stands for the port has no default value', () => {
+    const server = servers.get('withPortVariableWithoutDefault');
+
+    const serverPort = getServerPort(server);
+
+    expect(serverPort).toBeUndefined();
+  });
 });
 
 describe('getRoutePath integration test with AsyncAPI', () => {

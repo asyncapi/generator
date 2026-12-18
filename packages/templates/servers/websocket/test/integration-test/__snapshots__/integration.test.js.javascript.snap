@@ -103,9 +103,13 @@ defaultContentType: application/json
 servers:
   production:
     host: ws.harbor.example.com
-    pathname: /v2
+    pathname: /{apiVersion}
     protocol: wss
     description: Production environment.
+    variables:
+      apiVersion:
+        description: The version of the API in the path of every channel.
+        default: v2
     security:
       - type: httpApiKey
         name: X-API-Key

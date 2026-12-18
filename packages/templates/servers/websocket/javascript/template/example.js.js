@@ -1,5 +1,5 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
-import { getServer, getServerChannels } from '@asyncapi/generator-helpers';
+import { getServer, getServerChannels, getServerPathname } from '@asyncapi/generator-helpers';
 import { ExampleExchange } from '../components/ExampleExchange';
 
 /**
@@ -9,13 +9,13 @@ import { ExampleExchange } from '../components/ExampleExchange';
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
- * @param {object} context.params - Template parameters; `server` names the server whose channels the example lists and whose pathname every channel path starts with.
+ * @param {object} context.params - Template parameters; `server` names the server whose channels the example lists and whose pathname, with its server variables resolved, every channel path starts with.
  * @returns {JSX.Element} A `File` component containing the example.
  * @throws {Error} If the document has no servers or `params.server` names none of them.
  */
 export default function ({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
-  const pathname = server.pathname();
+  const pathname = getServerPathname(server);
   // The same channels that have a route in the generated server.
   const channels = getServerChannels(server);
 

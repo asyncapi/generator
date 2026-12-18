@@ -1,5 +1,5 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
-import { getChannelFileName, getServer, getServerChannels } from '@asyncapi/generator-helpers';
+import { getChannelFileName, getServer, getServerChannels, getServerPathname } from '@asyncapi/generator-helpers';
 import { ServiceRequires } from '../../../components/ServiceRequires';
 import { Route } from '../../../components/Route';
 
@@ -8,13 +8,13 @@ import { Route } from '../../../components/Route';
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
- * @param {object} context.params - Template parameters; `server` names the server whose channels get a route and whose pathname every route path starts with.
+ * @param {object} context.params - Template parameters; `server` names the server whose channels get a route and whose pathname, with its server variables resolved, every route path starts with.
  * @returns {JSX.Element} A `File` component containing the generated routes.
  * @throws {Error} If the document has no servers or `params.server` names none of them.
  */
 export default function ({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
-  const pathname = server.pathname();
+  const pathname = getServerPathname(server);
   const channels = getServerChannels(server);
 
   const routes = channels.map((channel) => {

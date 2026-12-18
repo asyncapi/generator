@@ -76,6 +76,19 @@ servers:
   withPort:
     host: api.gemini.com:443
     protocol: wss
+  withPortVariable:
+    host: 'api.gemini.com:{port}'
+    protocol: wss
+    variables:
+      port:
+        description: The port of the endpoint.
+        default: '8443'
+  withPortVariableWithoutDefault:
+    host: 'api.gemini.com:{port}'
+    protocol: wss
+    variables:
+      port:
+        description: A port whose default is not declared.
 
 channels:
   marketDataV1:

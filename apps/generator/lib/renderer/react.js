@@ -78,8 +78,7 @@ const saveContentToFile = async (renderedContent, outputPath, noOverwriteGlobs =
     }
     if (renderedContent.metadata.fileName !== undefined) {
       const newFileName = renderedContent.metadata.fileName.trim();
-      const basepath = path.basename(filePath);
-      filePath = filePath.replace(basepath, newFileName);
+      filePath = path.join(path.dirname(filePath), newFileName);
     }
   }
 

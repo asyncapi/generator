@@ -1,0 +1,14 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`ServiceRequires component renders nothing without channels 1`] = `""`;
+
+exports[`ServiceRequires component requires the service file of each channel into the services object 1`] = `
+"const services = {
+  'system-status': require('./services/system-status'),
+  'market-data': require('./services/market-data'),
+  'order-entry': require('./services/order-entry'),
+  'sandbox-simulator': require('./services/sandbox-simulator'),
+  'sandbox-account': require('./services/sandbox-account'),
+};
+"
+`;

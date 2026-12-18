@@ -1,0 +1,35 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`ConnectHandlers component renders nothing when the channel has no send operation 1`] = `""`;
+
+exports[`ConnectHandlers component renders one connect handler for every send operation of the channel 1`] = `
+"
+/**
+ * Send the current order book of the symbol when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendBookSnapshot = async (ws) => {
+  ws.send('Message from sendBookSnapshot: Implement here your business logic that sends messages to a client after it connects.');
+};
+
+/**
+ * Send every trade of the symbol.
+ * @param {object} ws WebSocket connection.
+ */
+service.streamTrades = async (ws) => {
+  ws.send('Message from streamTrades: Implement here your business logic that sends messages to a client after it connects.');
+};
+"
+`;
+
+exports[`ConnectHandlers component writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary 1`] = `
+"
+/**
+ * Send the test funds of the account, or of every account of an owner for an identifier such as demo/*\\\\/main.
+ * @param {object} ws WebSocket connection.
+ */
+service['send-balance'] = async (ws) => {
+  ws.send('Message from send-balance: Implement here your business logic that sends messages to a client after it connects.');
+};
+"
+`;

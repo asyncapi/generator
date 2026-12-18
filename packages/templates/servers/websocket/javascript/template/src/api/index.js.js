@@ -1,0 +1,93 @@
+import { File } from '@asyncapi/generator-react-sdk';
+
+/**
+ * Generates src/api/index.js, the entry point of the WebSocket server project. It starts the HTTP server
+ * and passes each WebSocket connection to the handler that src/api/routes.js maps to the request path.
+ *
+ * @returns {JSX.Element} A `File` component containing the generated entry point.
+ */
+export default function () {
+  return (
+    <File name="index.js">
+      {`const http = require('node:http');
+const { WebSocketServer } = require('ws');
+const config = require('../lib/config');
+const routes = require('./routes');
+
+// Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
+// a {name} part matches any part of the request path, and its value goes to the handler in params.
+// A request path arrives percent-encoded (a space is %20). It is split into its parts first and each part is decoded after,
+// so an encoded slash (%2F) stays inside its part. A path with a broken encoding matches no route.
+const findRoute = (pathname) => {
+  let parts;
+  try {
+    parts = pathname.split('/').map((part) => decodeURIComponent(part));
+  } catch {
+    return null;
+  }
+  const path = parts.join('/');
+  // A route without parameters comes first: /rooms/lobby wins over /rooms/{roomId}.
+  // A part with a decoded slash in it can only be the value of a parameter.
+  if (routes.has(path) && !parts.some((part) => part.includes('/'))) {
+    return { handler: routes.get(path), path, params: {} };
+  }
+  for (const [routePath, handler] of routes) {
+    const routeParts = routePath.split('/');
+    const params = {};
+    const matches = routeParts.length === parts.length && routeParts.every((routePart, index) => {
+      const isParameter = routePart.startsWith('{') && routePart.endsWith('}');
+      if (isParameter) {
+        params[routePart.slice(1, -1)] = parts[index];
+      }
+      return isParameter ? parts[index] !== '' : routePart === parts[index];
+    });
+    if (matches) {
+      return { handler, path, params };
+    }
+  }
+  return null;
+};
+
+const start = () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(404);
+    res.end('Error: path not found');
+  });
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    // URL.parse returns null for a request target that is not a valid URL. Such a request matches no route.
+    const url = URL.parse(req.url, 'http://localhost');
+    const route = url && findRoute(url.pathname);
+
+    if (!route) {
+      socket.write('HTTP/1.1 404 Not Found\\r\\n\\r\\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, async (ws) => {
+      // Without this listener, one invalid frame from a client would stop the whole server.
+      ws.on('error', (err) => console.error(err));
+      try {
+        await route.handler(ws, { path: route.path, query: Object.fromEntries(url.searchParams), params: route.params });
+      } catch (err) {
+        console.error(err);
+      }
+    });
+  });
+
+  server.on('error', (err) => {
+    console.error(\`The server could not start on port \${config.port}: \${err.message}\`);
+    process.exitCode = 1;
+  });
+  server.listen(config.port, () => {
+    console.info(\`Listening on port \${config.port}\`);
+  });
+};
+
+start();
+`}
+    </File>
+  );
+}

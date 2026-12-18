@@ -1,0 +1,115 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`Route component calls a handler whose operation id is not a valid identifier in brackets 1`] = `
+"routes.set(\\"/accounts/{accountId}\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    for (const handler of [services['sandbox-account']['reset-funds']]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+
+  await services['sandbox-account']['send-balance'](ws);
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel that only receives 1`] = `
+"routes.set(\\"/simulator\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    for (const handler of [services['sandbox-simulator'].simulateFill]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel that only sends 1`] = `
+"routes.set(\\"/status\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  await services['system-status'].sendSystemStatus(ws);
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel with one send operation and several receive operations 1`] = `
+"routes.set(\\"/orders\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.
+    for (const handler of [services['order-entry'].placeOrder, services['order-entry'].cancelOrder, services['order-entry'].receivePing]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+
+  await services['order-entry'].sendExecutionReport(ws);
+});
+
+"
+`;
+
+exports[`Route component renders the route of a channel with several send operations and one receive operation 1`] = `
+"routes.set(\\"/marketdata/{symbol}\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
+    const msg = isBinary ? data : parseText(data.toString());
+    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
+    for (const handler of [services['market-data'].manageSubscription]) {
+      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
+      try {
+        await handler(ws, { message: msg, path, query, params });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+
+  await services['market-data'].sendBookSnapshot(ws);
+  await services['market-data'].streamTrades(ws);
+});
+
+"
+`;
+
+exports[`Route component starts the route path with the pathname of the server 1`] = `
+"routes.set(\\"/v2/status\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  await services['system-status'].sendSystemStatus(ws);
+});
+
+"
+`;

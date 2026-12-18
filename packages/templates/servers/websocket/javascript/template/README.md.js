@@ -1,0 +1,57 @@
+import { File } from '@asyncapi/generator-react-sdk';
+import { getInfo, getTitle } from '@asyncapi/generator-helpers';
+
+/**
+ * Generates the README.md file of the generated WebSocket server.
+ *
+ * @param {object} context - Template render context.
+ * @param {object} context.asyncapi - The parsed AsyncAPI document.
+ * @returns {JSX.Element} A `File` component containing the README.
+ * @throws {Error} If the AsyncAPI document has no info object or its title is empty.
+ */
+export default function ({ asyncapi }) {
+  const title = getTitle(asyncapi);
+  // Why: `description()` returns undefined for a document without a description, which a template literal prints as the text `undefined`.
+  // A description written as a YAML block ends with a line break, which would leave two empty lines under it.
+  const description = (getInfo(asyncapi).description() || '').trim();
+
+  return (
+    <File name="README.md">
+      {`# ${title}
+
+${description}
+
+## Run the server
+
+\`\`\`
+npm install
+npm start
+\`\`\`
+
+The port is set in \`src/lib/config.js\`. Set the \`PORT\` environment variable to use another one.
+
+## Try it
+
+With the server running, in a second terminal:
+
+\`\`\`
+npm run example
+\`\`\`
+
+\`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server answers. Press Ctrl+C to quit.
+
+To connect to another channel, pass its path, with or without the leading slash: \`npm run example -- <channel>\`.
+
+## Add your logic
+
+The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message that starts with its name: replace it with your own code.
+
+A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
+
+A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
+
+A message doesn't say which operation it belongs to, so the server calls every receive handler of a channel for each message a client sends on it. On a channel with several receive operations you get one answer per handler, and each handler has to ignore the messages of the other operations.
+`}
+    </File>
+  );
+}

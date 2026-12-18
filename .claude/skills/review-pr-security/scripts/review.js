@@ -465,7 +465,8 @@ const reviewedFile = (number) => `${git(['rev-parse', '--git-common-dir']).trim(
 function readReviewed(number) {
   try {
     const mark = JSON.parse(fs.readFileSync(reviewedFile(number), 'utf8'));
-    return isObject(mark) && SHA.test(String(mark.head)) && VERDICT_ORDER.includes(mark.runSafety) && MERGE_SAFETY.includes(mark.mergeSafety) ? mark : null;
+    return isObject(mark) && SHA.test(String(mark.head)) && VERDICT_ORDER.includes(mark.runSafety) && SHA.test(String(mark.mergeBase))
+      && MERGE_SAFETY.includes(mark.mergeSafety) ? mark : null;
   } catch {
     return null;
   }
@@ -482,6 +483,19 @@ function treeIds(commit) {
   return ids;
 }
 
+// One file of the final diff, with the side it is compared against since the review: the reviewed head, or the
+// current base when the file was not in the reviewed diff.
+function sinceReviewFile(f, reviewedPaths, before) {
+  const headMode = f.headBlob || f.headCommit ? f.newMode : null;
+  const headId = f.headBlob || f.headCommit || null;
+  if (!reviewedPaths.has(f.path)) {
+    const baseId = f.baseBlob || f.baseCommit || null;
+    return { path: f.path, newToDiff: true, reviewedMode: baseId ? f.oldMode : null, reviewedId: baseId, headMode, headId };
+  }
+  const old = before.get(f.path) || { mode: null, id: null };
+  return { path: f.path, newToDiff: false, reviewedMode: old.mode, reviewedId: old.id, headMode, headId };
+}
+
 // What changed since the head recorded by the last `--reviewed`, or null when the PR was never marked reviewed.
 // Why: `afterApproval` sees only an approval. A maintainer who reviewed and commented, then waits for fixes, needs
 // to know which commits came after that review before checking the PR out.
@@ -494,6 +508,10 @@ function sinceReview(mark, head, files, commits) {
   if (!(present && isAncestor(mark.head, head))) return { ...reviewed, rewritten: true };
   const later = new Set(git(['rev-list', `${mark.head}..${head}`]).split('\n').filter(Boolean));
   const before = treeIds(mark.head);
+  // Why: a merge of the base branch can bring a file into the PR's diff without changing it since the review, for
+  // instance `git merge -s ours`, which keeps the PR's old copy and so undoes what the base branch changed there.
+  // Such a file is listed against the current base, so its diff shows what the PR now does to it.
+  const reviewedPaths = new Set(changedFiles(mark.mergeBase, mark.head).flatMap((f) => [f.path, f.oldPath]));
   return {
     ...reviewed,
     rewritten: false,
@@ -502,14 +520,13 @@ function sinceReview(mark, head, files, commits) {
     // the whole PR is read again and those findings are found again or shown to be gone.
     deltaOnly: mark.mergeSafety === 'clean' && mark.runSafety === VERDICTS.ok,
     // Why: filtered by the PR's own commits, so base-branch commits that a merge brought in are left out.
-    commits: commits.filter((c) => later.has(c.sha)).map((c) => `${c.sha.slice(0, 7)} ${c.subject}`),
+    // Why: the full id is given apart from the subject, so the id the agent puts on a command line is a 40-hex value
+    // of its own and never cut out of text the PR wrote.
+    commits: commits.filter((c) => later.has(c.sha)).map((c) => ({ sha: c.sha, subject: c.subject })),
     // Why: compared by mode as well as id, so a file that became executable or a link since the review is listed.
     files: files
-      .map((f) => {
-        const old = before.get(f.path) || { mode: null, id: null };
-        return { path: f.path, reviewedMode: old.mode, reviewedId: old.id, headMode: f.headBlob || f.headCommit ? f.newMode : null, headId: f.headBlob || f.headCommit || null };
-      })
-      .filter((f) => f.reviewedId !== f.headId || f.reviewedMode !== f.headMode)
+      .map((f) => sinceReviewFile(f, reviewedPaths, before))
+      .filter((f) => f.newToDiff || f.reviewedId !== f.headId || f.reviewedMode !== f.headMode)
       .map((f) => ({ ...f, path: visible(f.path) }))
   };
 }
@@ -641,26 +658,32 @@ function review(number, dir) {
   });
 }
 
-// Records the head of a run as reviewed, with the run-safety verdict of the printed report and whether it read
-// everything step 2 asks for. Why: the verdict is given, not taken from the facts, because step 5 can raise it.
-// It is never recorded lower than the facts say. An earlier record is no floor: a review reads only the changes
+// Records the head of a run as reviewed, with the run-safety and merge-safety verdicts of the printed report.
+// Why: the verdicts are given, not taken from the facts, because step 5 can raise them. Run safety is never
+// recorded lower than the facts say, nor below RUN WITH CARE for an incomplete review, as step 5 requires. An earlier record is no floor: a review reads only the changes
 // since an earlier one when that one was clean and `OK TO RUN` (see sinceReview), and reads the whole PR
 // otherwise, so a later commit that takes the bad code out can bring the verdict down again.
 function markReviewed(factsFile, word, mergeSafety) {
   const facts = JSON.parse(fs.readFileSync(factsFile, 'utf8'));
   const number = Number(factsFile.match(FACTS_FILE)[1]);
   const valid = isObject(facts) && isObject(facts.pr) && isObject(facts.range) && facts.pr.number === number
-    && SHA.test(String(facts.range.head)) && VERDICT_ORDER.includes(facts.runSafety);
+    && SHA.test(String(facts.range.head)) && SHA.test(String(facts.range.mergeBase)) && VERDICT_ORDER.includes(facts.runSafety);
   if (!valid) throw new Error(`${factsFile} is not a facts file of PR #${number}.`);
-  const runSafety = VERDICT_ORDER[Math.max(VERDICT_ORDER.indexOf(VERDICTS[word]), VERDICT_ORDER.indexOf(facts.runSafety))];
-  const mark = { head: facts.range.head, runSafety, mergeSafety, at: new Date().toISOString() };
+  const levels = [VERDICT_ORDER.indexOf(VERDICTS[word]), VERDICT_ORDER.indexOf(facts.runSafety)];
+  if (mergeSafety === 'incomplete') levels.push(VERDICT_ORDER.indexOf(VERDICTS.care));
+  const runSafety = VERDICT_ORDER[Math.max(...levels)];
+  const mark = { head: facts.range.head, mergeBase: facts.range.mergeBase, runSafety, mergeSafety, at: new Date().toISOString() };
   const file = reviewedFile(number);
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   // Why: written to a file of its own, then renamed over the record, so a run in another worktree never reads a
   // record half written and takes it for no review at all.
   const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, `${JSON.stringify(mark, null, 2)}\n`);
-  fs.renameSync(temp, file);
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(mark, null, 2)}\n`);
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
   print({ reviewed: { pr: number, ...mark } });
 }
 
@@ -678,6 +701,9 @@ function verify(number) {
   const result = { pr: number, state: pr.state, head: pr.headRefOid, status, reviewed: mark };
   if (status === 'UNCHANGED' && mark.runSafety === VERDICTS.care) {
     result.caution = 'RUN WITH CARE: install with `npm install --ignore-scripts`, and do not open the worktree in an agent or an editor with workspace trust.';
+  }
+  if (status === 'UNCHANGED' && mark.mergeSafety !== 'clean') {
+    result.mergeCaution = `The review's merge safety was ${mark.mergeSafety}: read its report before running the PR.`;
   }
   if (status === 'UNCHANGED' && mark.runSafety !== VERDICTS.block) {
     const short = mark.head.slice(0, 7);

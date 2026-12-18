@@ -162,7 +162,7 @@ const getServerPort = (server) => {
   // so `new URL('localhost:3000')` reads `localhost:` as the scheme and reports no port. The digits are read from the text instead.
   // Why: the port can be a server variable (Server Object, `host`: "Variable substitutions will be made when a variable
   // is named in {braces}"), so the digits are read from the host that `getServerHost` returns, with its variables resolved.
-  const portMatch = getServerHost(server).match(/:(\d+)$/);
+  const portMatch = (/:(\d+)$/).exec(getServerHost(server));
   if (!portMatch) {
     return undefined;
   }

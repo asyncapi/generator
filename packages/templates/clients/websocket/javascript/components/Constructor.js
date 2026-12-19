@@ -9,25 +9,25 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   const serverUrlLiteral = JSON.stringify(String(serverUrl));
 
   // Query parameters declared in the channel `ws` binding, as a Map of
-  // parameter name to its default value ('' when the binding has no default).
+  // parameter name to its default value (undefined when the binding declares
+  // no default, so an explicit empty-string default stays distinguishable).
   const queryParamsArray = query ? Array.from(query.entries()) : [];
   const hasQueryParams = queryParamsArray.length > 0;
   // Only parameters with a binding default are sent when the caller does not
-  // provide a value; parameters without a default are omitted until provided.
-  // Serialize as a JS object literal for the same injection-safety reason as
-  // the server URL above: names and defaults come from the AsyncAPI document.
-  const defaultQueryParams = {};
-  for (const [name, defaultValue] of queryParamsArray) {
-    if (defaultValue !== '') {
-      defaultQueryParams[name] = defaultValue;
-    }
-  }
-  const defaultQueryParamsLiteral = JSON.stringify(defaultQueryParams);
+  // provide a value; parameters without a default are omitted until provided,
+  // while an explicit empty-string default is kept and sent as `name=`.
+  // Serialize the defaults as [name, value] entries, not an object literal:
+  // names and defaults come from the AsyncAPI document, and an object literal
+  // would silently drop a parameter named `__proto__` (it sets the prototype
+  // instead of creating an own property). Object.fromEntries in the generated
+  // client restores every entry as data.
+  const defaultQueryParamEntries = queryParamsArray.filter(([, defaultValue]) => defaultValue !== undefined);
+  const defaultQueryParamEntriesLiteral = JSON.stringify(defaultQueryParamEntries);
   const queryParamsDocs = queryParamsArray
     .map(([name, defaultValue]) => {
       // Keep document-controlled names from breaking out of the JSDoc comment.
       const safeName = String(name).replace(/[^\w.-]/g, '');
-      const defaultNote = defaultValue !== '' ? ' Defaults to the binding default.' : '';
+      const defaultNote = defaultValue !== undefined ? ' Defaults to the binding default.' : '';
       return `  * @param {string} [queryParams.${safeName}] - Query parameter from the channel ws binding.${defaultNote}`;
     })
     .join('\n');
@@ -38,7 +38,7 @@ export function Constructor({ serverUrl, sendOperations, query }) {
     : '';
   const urlAssignment = hasQueryParams
     ? `const baseUrl = url || ${serverUrlLiteral};
-  const mergedQueryParams = { ...${defaultQueryParamsLiteral}, ...queryParams };
+  const mergedQueryParams = Object.fromEntries([...${defaultQueryParamEntriesLiteral}, ...Object.entries(queryParams)]);
   const queryString = new URLSearchParams(
     Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
   ).toString();

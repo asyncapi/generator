@@ -28,21 +28,22 @@ describe('Constructor component', () => {
   it('accepts query parameters declared in the channel ws binding', async () => {
     const query = new Map([
       ['heartbeat', 'false'],
-      ['auth_token', '']
+      ['auth_token', undefined]
     ]);
     const result = await renderConstructor(query);
 
     expect(result).toContain('constructor(url, throwSendErrors = true, queryParams = {}) {');
     expect(result).toContain('[queryParams.heartbeat]');
     expect(result).toContain('[queryParams.auth_token]');
-    // Only the parameter with a binding default is sent by default.
-    expect(result).toContain('{"heartbeat":"false"}');
+    // Only the parameter with a binding default is sent by default, serialized
+    // as entries so names like `__proto__` survive generation.
+    expect(result).toContain('[["heartbeat","false"]]');
   });
 
   it('generated client appends binding defaults and caller-provided values', async () => {
     const query = new Map([
       ['heartbeat', 'false'],
-      ['auth_token', '']
+      ['auth_token', undefined]
     ]);
     const result = await renderConstructor(query);
 
@@ -56,10 +57,26 @@ describe('Constructor component', () => {
   });
 
   it('generated client merges with an existing query string and keeps the fragment last', async () => {
-    const query = new Map([['auth_token', '']]);
+    const query = new Map([['auth_token', undefined]]);
     const result = await renderConstructor(query);
 
     expect(instantiate(result, 'wss://example.com/ws?existing=1#section', true, { auth_token: 'secret' }).url)
       .toBe('wss://example.com/ws?existing=1&auth_token=secret#section');
+  });
+
+  it('keeps an explicit empty-string default and a __proto__ parameter name', async () => {
+    const query = new Map([
+      ['mode', ''],
+      ['__proto__', 'value'],
+      ['token', undefined]
+    ]);
+    const result = await renderConstructor(query);
+
+    // `mode=` is sent because the binding declared an empty default, the
+    // __proto__ default is preserved as data, and `token` (no default) is omitted.
+    expect(instantiate(result).url).toBe('wss://example.com/ws?mode=&__proto__=value');
+    const callerParams = Object.fromEntries([['__proto__', 'caller'], ['token', 'abc']]);
+    expect(instantiate(result, undefined, true, callerParams).url)
+      .toBe('wss://example.com/ws?mode=&__proto__=caller&token=abc');
   });
 });

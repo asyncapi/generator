@@ -2,6 +2,8 @@ import { render } from '@asyncapi/generator-react-sdk';
 import { Constructor } from '../../components/Constructor';
 
 const sendOperations = [{ id: () => 'sendMessage' }];
+const defaultUrlWithHeartbeat = 'wss://example.com/ws?heartbeat=false';
+const otherEndpointUrl = 'wss://other.example.com/ws';
 
 function renderConstructor(query) {
   return render(
@@ -47,7 +49,7 @@ describe('Constructor component', () => {
     ]);
     const result = await renderConstructor(query);
 
-    expect(instantiate(result).url).toBe('wss://example.com/ws?heartbeat=false');
+    expect(instantiate(result).url).toBe(defaultUrlWithHeartbeat);
     expect(instantiate(result, undefined, true, { auth_token: 'a b&c' }).url)
       .toBe('wss://example.com/ws?heartbeat=false&auth_token=a+b%26c');
     expect(instantiate(result, undefined, false, { heartbeat: null }).url)
@@ -78,5 +80,49 @@ describe('Constructor component', () => {
     const callerParams = Object.fromEntries([['__proto__', 'caller'], ['token', 'abc']]);
     expect(instantiate(result, undefined, true, callerParams).url)
       .toBe('wss://example.com/ws?mode=&__proto__=caller&token=abc');
+  });
+
+  it('treats an explicit null queryParams as an empty object', async () => {
+    const query = new Map([['heartbeat', 'false']]);
+    const result = await renderConstructor(query);
+
+    expect(instantiate(result, undefined, true, null).url)
+      .toBe(defaultUrlWithHeartbeat);
+  });
+
+  it('does not forward binding defaults to an overridden endpoint without opt-in', async () => {
+    const query = new Map([
+      ['heartbeat', 'false'],
+      ['auth_token', undefined]
+    ]);
+    const result = await renderConstructor(query);
+
+    // A different endpoint receives no document-owned defaults...
+    expect(instantiate(result, otherEndpointUrl).url)
+      .toBe(otherEndpointUrl);
+    // ...unless the caller explicitly opts in per parameter.
+    expect(instantiate(result, otherEndpointUrl, true, { heartbeat: 'false' }).url)
+      .toBe(`${otherEndpointUrl}?heartbeat=false`);
+    // Passing the document default URL explicitly still gets the defaults.
+    expect(instantiate(result, 'wss://example.com/ws').url)
+      .toBe(defaultUrlWithHeartbeat);
+  });
+
+  it('resolves query key collisions to a single caller-selected value', async () => {
+    const query = new Map([
+      ['heartbeat', 'false'],
+      ['mode', 'auto']
+    ]);
+    const result = await renderConstructor(query);
+
+    // Caller value wins over the same key in the URL and over the default;
+    // the URL value wins over the default; unrelated repeated pairs survive.
+    expect(instantiate(result, 'wss://example.com/ws?heartbeat=true&tag=a&tag=b', true, { heartbeat: 'caller' }).url)
+      .toBe('wss://example.com/ws?tag=a&tag=b&heartbeat=caller&mode=auto');
+    expect(instantiate(result, 'wss://example.com/ws?mode=manual').url)
+      .toBe('wss://example.com/ws?heartbeat=false&mode=manual');
+    // A null caller value suppresses the key everywhere.
+    expect(instantiate(result, 'wss://example.com/ws?mode=manual', true, { mode: null }).url)
+      .toBe(defaultUrlWithHeartbeat);
   });
 });

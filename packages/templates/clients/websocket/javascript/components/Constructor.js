@@ -7,6 +7,9 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   // backslashes or line breaks. Serialize the URL as a JS string literal so the
   // generated client stays syntactically valid and cannot be injected into.
   const serverUrlLiteral = JSON.stringify(String(serverUrl));
+  // Endpoint identity ignores any query string/fragment, so the document
+  // default endpoint with an existing query still counts as the default.
+  const defaultEndpointLiteral = JSON.stringify(String(serverUrl).split('#')[0].split('?')[0]);
 
   // Query parameters declared in the channel `ws` binding, as a Map of
   // parameter name to its default value (undefined when the binding declares
@@ -34,19 +37,44 @@ export function Constructor({ serverUrl, sendOperations, query }) {
 
   const queryParamsParam = hasQueryParams ? ', queryParams = {}' : '';
   const queryParamsJsDoc = hasQueryParams
-    ? `\n  * @param {object} [queryParams] - Values for the query parameters declared in the channel ws binding.\n${queryParamsDocs}`
+    ? `\n  * @param {object} [queryParams] - Values for the query parameters declared in the channel ws binding. Binding defaults are only sent to the default server URL from the AsyncAPI document; when a different url is given, pass values explicitly here to send them. A value given here wins over the same key already present in the url, and null suppresses the key.\n${queryParamsDocs}`
     : '';
+  // Collision and forwarding rules for the generated constructor, explicit so
+  // a receiver never sees two values for one key and document-owned defaults
+  // are never leaked to a different endpoint by accident:
+  // - Binding defaults are only sent to the document's default endpoint. When
+  //   the caller overrides `url` with a different endpoint, defaults are not
+  //   forwarded; the caller opts in per parameter via `queryParams`.
+  // - Precedence for a single key is: caller `queryParams` value (a null or
+  //   undefined value suppresses the key) over a value already present in the
+  //   URL query string over the binding default. Existing URL pairs for keys
+  //   that are not appended are preserved verbatim, including repeats.
+  // - An explicit `queryParams` of null is treated as an empty object.
   const urlAssignment = hasQueryParams
     ? `const baseUrl = url || ${serverUrlLiteral};
-  const mergedQueryParams = Object.fromEntries([...${defaultQueryParamEntriesLiteral}, ...Object.entries(queryParams)]);
-  const queryString = new URLSearchParams(
-    Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
-  ).toString();
+  const callerQueryParamEntries = Object.entries(queryParams ?? {});
   const fragmentIndex = baseUrl.indexOf('#');
   const urlWithoutFragment = fragmentIndex === -1 ? baseUrl : baseUrl.slice(0, fragmentIndex);
   const fragment = fragmentIndex === -1 ? '' : baseUrl.slice(fragmentIndex);
-  const separator = urlWithoutFragment.includes('?') ? '&' : '?';
-  this.url = queryString ? \`\${urlWithoutFragment}\${separator}\${queryString}\${fragment}\` : baseUrl;`
+  const queryIndex = urlWithoutFragment.indexOf('?');
+  const urlWithoutQuery = queryIndex === -1 ? urlWithoutFragment : urlWithoutFragment.slice(0, queryIndex);
+  const existingQueryPairs = queryIndex === -1 ? [] : urlWithoutFragment.slice(queryIndex + 1).split('&').filter(Boolean);
+  const defaultQueryParamEntries = urlWithoutQuery === ${defaultEndpointLiteral} ? ${defaultQueryParamEntriesLiteral} : [];
+  const appendedQueryParamKeys = new Set([...defaultQueryParamEntries, ...callerQueryParamEntries].map(([name]) => name));
+  const existingAppendedEntries = [...new URLSearchParams(existingQueryPairs.join('&')).entries()]
+    .filter(([name]) => appendedQueryParamKeys.has(name));
+  const mergedQueryParams = Object.fromEntries([...defaultQueryParamEntries, ...existingAppendedEntries, ...callerQueryParamEntries]);
+  const queryString = new URLSearchParams(
+    Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
+  ).toString();
+  const keptQueryPairs = existingQueryPairs.filter((pair) => {
+    const rawName = pair.split('=')[0].replace(/\\+/g, ' ');
+    let name = rawName;
+    try { name = decodeURIComponent(rawName); } catch { /* keep the raw name */ }
+    return !appendedQueryParamKeys.has(name);
+  });
+  const allQueryPairs = queryString ? [...keptQueryPairs, queryString] : keptQueryPairs;
+  this.url = allQueryPairs.length ? \`\${urlWithoutQuery}?\${allQueryPairs.join('&')}\${fragment}\` : \`\${urlWithoutQuery}\${fragment}\`;`
     : `this.url = url || ${serverUrlLiteral};`;
 
   return (

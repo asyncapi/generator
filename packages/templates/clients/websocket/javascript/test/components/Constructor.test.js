@@ -125,4 +125,25 @@ describe('Constructor component', () => {
     expect(instantiate(result, 'wss://example.com/ws?mode=manual', true, { mode: null }).url)
       .toBe(defaultUrlWithHeartbeat);
   });
+
+  it('keeps a leading question mark in the first existing parameter name', async () => {
+    const query = new Map([['mode', 'auto']]);
+    const result = await renderConstructor(query);
+
+    // '?mode' is an unrelated key, not 'mode': the raw pair survives verbatim
+    // and the binding default still applies.
+    expect(instantiate(result, 'wss://example.com/ws??mode=manual').url)
+      .toBe('wss://example.com/ws??mode=manual&mode=auto');
+  });
+
+  it('removes an existing key whose name decodes forgivingly to the suppressed key', async () => {
+    const query = new Map([['\uFFFD', undefined]]);
+    const result = await renderConstructor(query);
+
+    // '%FF' form-decodes to U+FFFD, so suppressing that key removes the pair
+    // instead of leaving it behind.
+    const callerParams = Object.fromEntries([['\uFFFD', null]]);
+    expect(instantiate(result, 'wss://example.com/ws?%FF=old&tag=a', true, callerParams).url)
+      .toBe('wss://example.com/ws?tag=a');
+  });
 });

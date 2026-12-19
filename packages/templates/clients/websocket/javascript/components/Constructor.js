@@ -61,16 +61,18 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   const existingQueryPairs = queryIndex === -1 ? [] : urlWithoutFragment.slice(queryIndex + 1).split('&').filter(Boolean);
   const defaultQueryParamEntries = urlWithoutQuery === ${defaultEndpointLiteral} ? ${defaultQueryParamEntriesLiteral} : [];
   const appendedQueryParamKeys = new Set([...defaultQueryParamEntries, ...callerQueryParamEntries].map(([name]) => name));
-  const existingAppendedEntries = [...new URLSearchParams(existingQueryPairs.join('&')).entries()]
+  // The leading '&' keeps URLSearchParams from stripping a '?' that is part
+  // of the first parameter name (e.g. '?mode' in 'ws??mode=manual'), and the
+  // removal pass decodes names with the same forgiving form decoder, so an
+  // invalid sequence like '%FF' matches U+FFFD in both passes.
+  const existingAppendedEntries = [...new URLSearchParams('&' + existingQueryPairs.join('&')).entries()]
     .filter(([name]) => appendedQueryParamKeys.has(name));
   const mergedQueryParams = Object.fromEntries([...defaultQueryParamEntries, ...existingAppendedEntries, ...callerQueryParamEntries]);
   const queryString = new URLSearchParams(
     Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
   ).toString();
   const keptQueryPairs = existingQueryPairs.filter((pair) => {
-    const rawName = pair.split('=')[0].replace(/\\+/g, ' ');
-    let name = rawName;
-    try { name = decodeURIComponent(rawName); } catch { /* keep the raw name */ }
+    const name = [...new URLSearchParams('&' + pair.split('=')[0]).keys()][0] ?? '';
     return !appendedQueryParamKeys.has(name);
   });
   const allQueryPairs = queryString ? [...keptQueryPairs, queryString] : keptQueryPairs;

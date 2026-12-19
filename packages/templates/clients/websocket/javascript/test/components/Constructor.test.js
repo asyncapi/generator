@@ -2,12 +2,14 @@ import { render } from '@asyncapi/generator-react-sdk';
 import { Constructor } from '../../components/Constructor';
 
 const sendOperations = [{ id: () => 'sendMessage' }];
-const defaultUrlWithHeartbeat = 'wss://example.com/ws?heartbeat=false';
+const defaultUrl = 'wss://example.com/ws';
+const defaultUrlWithHeartbeat = `${defaultUrl}?heartbeat=false`;
 const otherEndpointUrl = 'wss://other.example.com/ws';
+const heartbeatQuery = new Map([['heartbeat', 'false']]);
 
 function renderConstructor(query) {
   return render(
-    <Constructor serverUrl='wss://example.com/ws' sendOperations={sendOperations} query={query} />
+    <Constructor serverUrl={defaultUrl} sendOperations={sendOperations} query={query} />
   );
 }
 
@@ -16,6 +18,11 @@ function renderConstructor(query) {
 function instantiate(renderedConstructor, ...args) {
   const Client = new Function(`return class Client { ${renderedConstructor} }`)();
   return new Client(...args);
+}
+
+function instantiateNamed(renderedConstructor, className, ...args) {
+  const NamedClient = new Function(`return class ${className} { ${renderedConstructor} }`)();
+  return new NamedClient(...args);
 }
 
 describe('Constructor component', () => {
@@ -53,7 +60,7 @@ describe('Constructor component', () => {
     expect(instantiate(result, undefined, true, { auth_token: 'a b&c' }).url)
       .toBe('wss://example.com/ws?heartbeat=false&auth_token=a+b%26c');
     expect(instantiate(result, undefined, false, { heartbeat: null }).url)
-      .toBe('wss://example.com/ws');
+      .toBe(defaultUrl);
     expect(instantiate(result).throwSendErrors).toBe(true);
     expect(instantiate(result, undefined, false).throwSendErrors).toBe(false);
   });
@@ -83,7 +90,7 @@ describe('Constructor component', () => {
   });
 
   it('treats an explicit null queryParams as an empty object', async () => {
-    const query = new Map([['heartbeat', 'false']]);
+    const query = heartbeatQuery;
     const result = await renderConstructor(query);
 
     expect(instantiate(result, undefined, true, null).url)
@@ -104,12 +111,12 @@ describe('Constructor component', () => {
     expect(instantiate(result, otherEndpointUrl, true, { heartbeat: 'false' }).url)
       .toBe(`${otherEndpointUrl}?heartbeat=false`);
     // Passing the document default URL explicitly still gets the defaults.
-    expect(instantiate(result, 'wss://example.com/ws').url)
+    expect(instantiate(result, defaultUrl).url)
       .toBe(defaultUrlWithHeartbeat);
   });
 
   it('recognizes the default endpoint after URL normalization', async () => {
-    const query = new Map([['heartbeat', 'false']]);
+    const query = heartbeatQuery;
     const result = await renderConstructor(query);
 
     // Host case and an explicit default port still reach the document
@@ -161,5 +168,30 @@ describe('Constructor component', () => {
     const callerParams = Object.fromEntries([['\uFFFD', null]]);
     expect(instantiate(result, 'wss://example.com/ws?%FF=old&tag=a', true, callerParams).url)
       .toBe('wss://example.com/ws?tag=a');
+  });
+
+  it('initializes when the generated client class is named URL', async () => {
+    const query = heartbeatQuery;
+    const result = await renderConstructor(query);
+
+    // customClientName: URL must not shadow the platform URL parser used
+    // for endpoint normalization inside the generated constructor.
+    expect(instantiateNamed(result, 'URL').url).toBe(defaultUrlWithHeartbeat);
+    expect(instantiateNamed(result, 'URL', 'WSS://EXAMPLE.COM/ws').url)
+      .toBe('WSS://EXAMPLE.COM/ws?heartbeat=false');
+  });
+
+  it('removes parser-ignored boundary whitespace before appending defaults', async () => {
+    const query = heartbeatQuery;
+    const result = await renderConstructor(query);
+
+    // The WHATWG parser ignores leading/trailing whitespace, so these
+    // still reach the default endpoint; the transmitted URL must not
+    // keep the space in its path ('/ws ?heartbeat=false' would parse
+    // as '/ws%20').
+    expect(instantiate(result, `${defaultUrl} `).url)
+      .toBe(defaultUrlWithHeartbeat);
+    expect(instantiate(result, ` ${defaultUrl}`).url)
+      .toBe(defaultUrlWithHeartbeat);
   });
 });

@@ -51,7 +51,7 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   //   that are not appended are preserved verbatim, including repeats.
   // - An explicit `queryParams` of null is treated as an empty object.
   const urlAssignment = hasQueryParams
-    ? `const baseUrl = url || ${serverUrlLiteral};
+    ? `const baseUrl = (url || ${serverUrlLiteral}).replace(/[\\t\\n\\r]/g, '').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '');
   const callerQueryParamEntries = Object.entries(queryParams ?? {});
   const fragmentIndex = baseUrl.indexOf('#');
   const urlWithoutFragment = fragmentIndex === -1 ? baseUrl : baseUrl.slice(0, fragmentIndex);
@@ -63,10 +63,16 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   // case and an explicit default port (WSS://EXAMPLE.COM/ws,
   // wss://example.com:443/ws) still count as the document default endpoint,
   // while distinct paths (/ws vs /ws/) stay distinct. Unparseable values
-  // fall back to the raw string; the original URL is kept for transmission.
+  // fall back to the raw string; the original URL spelling (host case,
+  // explicit port) is kept for transmission. Parser-ignored boundary
+  // whitespace and tab/newline characters are removed up front, so an
+  // endpoint that only matches after normalization does not gain a
+  // literal space in its path when parameters are appended. The
+  // platform parsers are qualified via globalThis so a generated
+  // client class named URL cannot shadow them.
   const normalizeEndpoint = (endpoint) => {
     try {
-      const parsed = new URL(endpoint);
+      const parsed = new globalThis.URL(endpoint);
       parsed.search = '';
       parsed.hash = '';
       return parsed.href;
@@ -80,14 +86,14 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   // of the first parameter name (e.g. '?mode' in 'ws??mode=manual'), and the
   // removal pass decodes names with the same forgiving form decoder, so an
   // invalid sequence like '%FF' matches U+FFFD in both passes.
-  const existingAppendedEntries = [...new URLSearchParams('&' + existingQueryPairs.join('&')).entries()]
+  const existingAppendedEntries = [...new globalThis.URLSearchParams('&' + existingQueryPairs.join('&')).entries()]
     .filter(([name]) => appendedQueryParamKeys.has(name));
   const mergedQueryParams = Object.fromEntries([...defaultQueryParamEntries, ...existingAppendedEntries, ...callerQueryParamEntries]);
-  const queryString = new URLSearchParams(
+  const queryString = new globalThis.URLSearchParams(
     Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
   ).toString();
   const keptQueryPairs = existingQueryPairs.filter((pair) => {
-    const name = [...new URLSearchParams('&' + pair.split('=')[0]).keys()][0] ?? '';
+    const name = [...new globalThis.URLSearchParams('&' + pair.split('=')[0]).keys()][0] ?? '';
     return !appendedQueryParamKeys.has(name);
   });
   const allQueryPairs = queryString ? [...keptQueryPairs, queryString] : keptQueryPairs;

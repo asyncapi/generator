@@ -59,7 +59,22 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   const queryIndex = urlWithoutFragment.indexOf('?');
   const urlWithoutQuery = queryIndex === -1 ? urlWithoutFragment : urlWithoutFragment.slice(0, queryIndex);
   const existingQueryPairs = queryIndex === -1 ? [] : urlWithoutFragment.slice(queryIndex + 1).split('&').filter(Boolean);
-  const defaultQueryParamEntries = urlWithoutQuery === ${defaultEndpointLiteral} ? ${defaultQueryParamEntriesLiteral} : [];
+  // Endpoint identity is compared after WHATWG URL normalization, so host
+  // case and an explicit default port (WSS://EXAMPLE.COM/ws,
+  // wss://example.com:443/ws) still count as the document default endpoint,
+  // while distinct paths (/ws vs /ws/) stay distinct. Unparseable values
+  // fall back to the raw string; the original URL is kept for transmission.
+  const normalizeEndpoint = (endpoint) => {
+    try {
+      const parsed = new URL(endpoint);
+      parsed.search = '';
+      parsed.hash = '';
+      return parsed.href;
+    } catch {
+      return endpoint;
+    }
+  };
+  const defaultQueryParamEntries = normalizeEndpoint(urlWithoutQuery) === normalizeEndpoint(${defaultEndpointLiteral}) ? ${defaultQueryParamEntriesLiteral} : [];
   const appendedQueryParamKeys = new Set([...defaultQueryParamEntries, ...callerQueryParamEntries].map(([name]) => name));
   // The leading '&' keeps URLSearchParams from stripping a '?' that is part
   // of the first parameter name (e.g. '?mode' in 'ws??mode=manual'), and the

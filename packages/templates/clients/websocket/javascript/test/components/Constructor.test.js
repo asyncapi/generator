@@ -108,6 +108,22 @@ describe('Constructor component', () => {
       .toBe(defaultUrlWithHeartbeat);
   });
 
+  it('recognizes the default endpoint after URL normalization', async () => {
+    const query = new Map([['heartbeat', 'false']]);
+    const result = await renderConstructor(query);
+
+    // Host case and an explicit default port still reach the document
+    // default endpoint, so binding defaults apply; the caller's original
+    // URL spelling is preserved for transmission.
+    expect(instantiate(result, 'WSS://EXAMPLE.COM/ws').url)
+      .toBe('WSS://EXAMPLE.COM/ws?heartbeat=false');
+    expect(instantiate(result, 'wss://example.com:443/ws').url)
+      .toBe('wss://example.com:443/ws?heartbeat=false');
+    // A distinct path is a different endpoint and receives no defaults.
+    expect(instantiate(result, 'wss://example.com/ws/').url)
+      .toBe('wss://example.com/ws/');
+  });
+
   it('resolves query key collisions to a single caller-selected value', async () => {
     const query = new Map([
       ['heartbeat', 'false'],

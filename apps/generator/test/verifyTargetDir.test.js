@@ -1,7 +1,7 @@
 const os = require('os');
 const path = require('path');
 const { mkdtemp, realpath, writeFile, unlink, mkdir, rm } = require('fs').promises;
-const git = require('simple-git');
+const { simpleGit: git } = require('simple-git');
 const Generator = require('../lib/generator');
 
 describe('verifyTargetDir with a real Git repository', () => {

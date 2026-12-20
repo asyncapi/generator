@@ -134,6 +134,27 @@ describe('WebSocket Clients Integration Tests', () => {
           expect(checkClientOutputFileExists.isFile()).toBeTruthy();
         }, 30000);
 
+        it('generates ws.query binding parameters into the JavaScript client', async () => {
+          const outputPath = path.join(config.testResultPath, 'ws_query_params');
+          const generator = new Generator(config.template, outputPath, {
+            forceWrite: true,
+            templateParams: {
+              server: 'testServer'
+            }
+          });
+          await generator.generateFromFile(asyncapi_v3_path_components);
+
+          const client = await readFile(path.join(outputPath, 'client.js'), 'utf8');
+          // End-to-end wiring: client.js.js -> ClientClass -> Constructor.
+          // The fixture declares heartbeat=false and bids=true defaults and
+          // a sessionId without a default, so only the two defaults are
+          // serialized for sending while sessionId stays opt-in.
+          expect(client).toContain('queryParams = {}');
+          expect(client).toContain('[["heartbeat","false"],["bids","true"]]');
+          expect(client).toContain('[queryParams.sessionId]');
+          expect(client).not.toContain('["sessionId"');
+        }, 30000);
+
         it('references the generated JSON AsyncAPI file for JSON input', async () => {
           const outputPath = path.join(config.testResultPath, 'json_input');
           const generator = new Generator(config.template, outputPath, {

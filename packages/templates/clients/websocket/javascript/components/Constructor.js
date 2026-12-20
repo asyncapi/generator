@@ -51,7 +51,8 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   //   that are not appended are preserved verbatim, including repeats.
   // - An explicit `queryParams` of null is treated as an empty object.
   const urlAssignment = hasQueryParams
-    ? `const baseUrl = (url || ${serverUrlLiteral}).replace(/[\\t\\n\\r]/g, '').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '');
+    ? `const requestedUrl = typeof url === 'string' ? url.replace(/[\\t\\n\\r]/g, '').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '') : '';
+  const baseUrl = requestedUrl || ${serverUrlLiteral}.replace(/[\\t\\n\\r]/g, '').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '');
   const callerQueryParamEntries = Object.entries(queryParams ?? {});
   const fragmentIndex = baseUrl.indexOf('#');
   const urlWithoutFragment = fragmentIndex === -1 ? baseUrl : baseUrl.slice(0, fragmentIndex);

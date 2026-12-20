@@ -194,4 +194,19 @@ describe('Constructor component', () => {
     expect(instantiate(result, ` ${defaultUrl}`).url)
       .toBe(defaultUrlWithHeartbeat);
   });
+
+  it('falls back to the default endpoint for a whitespace-only url', async () => {
+    const query = new Map([
+      ['heartbeat', 'false'],
+      ['token', undefined]
+    ]);
+    const result = await renderConstructor(query);
+
+    // A whitespace-only string is truthy, so stripping must happen before
+    // the fallback check; otherwise it trims to '' and the generated
+    // client connects to '' (or '?token=...') instead of the default.
+    expect(instantiate(result, ' ').url).toBe(defaultUrlWithHeartbeat);
+    expect(instantiate(result, ' \t\n', true, { token: 'abc' }).url)
+      .toBe('wss://example.com/ws?heartbeat=false&token=abc');
+  });
 });

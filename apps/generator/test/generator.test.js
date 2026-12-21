@@ -270,6 +270,31 @@ describe('Generator', () => {
       const gen = new Generator('testTemplate', __dirname);
       expect(() => gen.generate(1)).rejects.toThrow('Parameter "asyncapiDocument" must be a non-empty string or an already parsed AsyncAPI document');
     });
+
+    it('works with output=fs, executes after-hooks and returns undefined', async () => {
+      const gen = new Generator('testTemplate', __dirname, { output: 'fs' });
+      templateConfigLoader.loadTemplateConfig.mockReturnValue({});
+      mockMethods(gen);
+      const result = await gen.generate(dummyYAML);
+
+      expect(gen.launchHook).toHaveBeenCalledWith('generate:after');
+      expect(result).toBeUndefined();
+    });
+
+    it('works with output=string, skips after-hooks and returns rendered output', async () => {
+      const gen = new Generator('testTemplate', null, {
+        output: 'string',
+        entrypoint: 'test-file.md',
+      });
+      templateConfigLoader.loadTemplateConfig.mockReturnValue({});
+      mockMethods(gen);
+      gen.renderFile = jest.fn().mockResolvedValue('rendered output');
+      util.exists.mockResolvedValue(true);
+      const result = await gen.generate(dummyYAML);
+
+      expect(gen.launchHook).not.toHaveBeenCalledWith('generate:after');
+      expect(result).toBe('rendered output');
+    });
   });
 
   describe('#generateFromString', () => {

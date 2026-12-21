@@ -42,19 +42,19 @@ Use name of returned templates as input for the `generate` method for template g
         * [.hooks](#Generator+hooks) : `Object`
         * [.mapBaseUrlToFolder](#Generator+mapBaseUrlToFolder) : `Object`
         * [.templateParams](#Generator+templateParams) : `Object`
-        * [.generate(asyncapiDocument, [parseOptions])](#Generator+generate) ⇒ `Promise.<void>`
+        * [.generate(asyncapiDocument, [parseOptions])](#Generator+generate) ⇒ `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>`
         * [.validateAsyncAPIDocument(asyncapiDocument)](#Generator+validateAsyncAPIDocument)
         * [.setupOutput()](#Generator+setupOutput)
         * [.setupFSOutput()](#Generator+setupFSOutput) ⇒ `Promise.<void>`
         * [.setLogLevel()](#Generator+setLogLevel) ⇒ `void`
         * [.installAndSetupTemplate()](#Generator+installAndSetupTemplate) ⇒ `Promise.<{templatePkgName: string, templatePkgPath: string}>`
         * [.configureTemplateWorkflow(parseOptions)](#Generator+configureTemplateWorkflow) ⇒ `Promise.<void>`
-        * [.handleEntrypoint()](#Generator+handleEntrypoint) ⇒ `Promise.<void>`
+        * [.handleEntrypoint()](#Generator+handleEntrypoint) ⇒ `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>`
         * [.executeAfterHook()](#Generator+executeAfterHook) ⇒ `Promise.<void>`
         * [.parseInput()](#Generator+parseInput)
         * [.configureTemplate()](#Generator+configureTemplate)
-        * [.generateFromURL(asyncapiURL)](#Generator+generateFromURL) ⇒ `Promise.<(TemplateRenderResult|undefined)>`
-        * [.generateFromFile(asyncapiFile)](#Generator+generateFromFile) ⇒ `Promise.<(TemplateRenderResult|undefined)>`
+        * [.generateFromURL(asyncapiURL)](#Generator+generateFromURL) ⇒ `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>`
+        * [.generateFromFile(asyncapiFile)](#Generator+generateFromFile) ⇒ `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>`
         * [.installTemplate([force])](#Generator+installTemplate)
     * _static_
         * [.getTemplateFile(templateName, filePath, [templatesDir])](#Generator.getTemplateFile) ⇒ `Promise`
@@ -211,7 +211,7 @@ The template parameters. The structure for this object is based on each individu
 Generates files from a given template and an AsyncAPIDocument object.
 
 **Kind**: instance method of [`Generator`](#Generator)  
-**Returns**: `Promise.<void>` - A Promise that resolves when the generation is completed.  
+**Returns**: `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>` - A Promise that resolves with the rendered result when `output` is `'string'`, or `undefined` when `output` is `'fs'`.  
 **Params**
 
 - asyncapiDocument `AsyncAPIDocument` | `string` - AsyncAPIDocument object to use as source.
@@ -331,7 +331,7 @@ This function performs the following steps:
 
 <a name="Generator+handleEntrypoint"></a>
 
-* generator.handleEntrypoint() ⇒ `Promise.<void>`** :
+* generator.handleEntrypoint() ⇒ `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>`** :
 Handles the logic for the template entrypoint.
 
 If an entrypoint is specified:
@@ -343,7 +343,7 @@ If an entrypoint is specified:
 If no entrypoint is specified, generates the directory structure.
 
 **Kind**: instance method of [`Generator`](#Generator)  
-**Returns**: `Promise.<void>` - A promise that resolves when the entrypoint logic is completed.  
+**Returns**: `Promise.<(TemplateRenderResult|Array.<TemplateRenderResult>|undefined)>` - A promise that resolves with the rendered result when `output` is `'string'`, or `undefined` when `output` is `'fs'`.  
 
 <a name="Generator+executeAfterHook"></a>
 

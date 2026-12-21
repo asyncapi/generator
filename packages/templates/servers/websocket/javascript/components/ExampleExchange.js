@@ -1,27 +1,18 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getMessageExamples, getOperationMessages, getRoutePath, toJSStringLiteral } from '@asyncapi/generator-helpers';
+import { getMessageExamplePayloads, getOperationMessages, getRoutePath, toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
  * Picks the message that the example sends for one receive operation:
- * the first example of the operation's first message, or a placeholder when the document has none.
+ * the first example payload of the operation's first message, or a placeholder when the document has none.
  *
  * @param {object} operation - The AsyncAPI receive operation.
  * @returns {string} The message, as the text that goes over the connection.
  */
 function exampleMessage(operation) {
-  const placeholder = `TODO: replace with a message for ${operation.id()}`;
   const messages = getOperationMessages(operation);
-  if (!messages) {
-    return placeholder;
-  }
-  const examples = getMessageExamples(messages[0]);
-  if (!examples) {
-    return placeholder;
-  }
-  const payload = examples.all()[0].payload();
-  // Why: the payload of a Message Example Object is optional, an example can have only headers.
+  const payload = messages ? getMessageExamplePayloads(messages[0])[0] : undefined;
   if (payload === undefined) {
-    return placeholder;
+    return `TODO: replace with a message for ${operation.id()}`;
   }
   return typeof payload === 'string' ? payload : JSON.stringify(payload);
 }

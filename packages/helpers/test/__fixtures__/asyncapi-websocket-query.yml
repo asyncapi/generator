@@ -346,6 +346,21 @@ components:
             properties:
               pinned:
                 type: boolean
+    MessageWithHeadersOnlyExample:
+      summary: Message whose first example has headers and no payload
+      headers:
+        type: object
+        properties:
+          correlationId:
+            type: string
+      payload:
+        type: string
+      examples:
+        - name: headersOnly
+          headers:
+            correlationId: abc-123
+        - name: withPayload
+          payload: test
   schemas:
     Thread:
       type: object

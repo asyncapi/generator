@@ -37,6 +37,25 @@ function getMessageExamples(message) {
 }
 
 /**
+ * Get the payloads of the examples of the provided message, in document order.
+ * An example without a payload is left out.
+ *
+ * @param {object} message - The AsyncAPI message object.
+ * @returns {Array} The payload of every example that has one, or an empty array when the message has none.
+ * @throws {Error} If message object is not provided.
+ */
+function getMessageExamplePayloads(message) {
+  const examples = getMessageExamples(message);
+  if (!examples) {
+    return [];
+  }
+  // Why: the payload of a Message Example Object is optional in AsyncAPI 3.0.0, an example can have only headers.
+  return examples.all()
+    .map((example) => example.payload())
+    .filter((payload) => payload !== undefined);
+}
+
+/**
  * Get the operation ids of a channel as one comma separated string:
  * the ids of its send operations, then the ids of its receive operations.
  *
@@ -54,5 +73,6 @@ const getOperationIds = (channel) => {
 module.exports = {
   getOperationMessages,
   getMessageExamples,
+  getMessageExamplePayloads,
   getOperationIds,
 };

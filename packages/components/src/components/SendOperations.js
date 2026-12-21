@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { toSnakeCase } from '@asyncapi/generator-helpers';
+import { toJSPropertyAccess, toSnakeCase } from '@asyncapi/generator-helpers';
 import { unsupportedLanguage, invalidClientName, invalidOperation } from '../utils/ErrorHandling';
 
 /**
@@ -121,6 +121,7 @@ async ${methodName}(message){
 }`,
       staticMethod: `/**
  * Sends a ${methodName} message over the WebSocket connection.
+ * The function of this operation in the sendOperations module does the work, so a server can send the same way.
  *
  * This static method has no access to the instance error handlers or the throwSendErrors
  * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -136,23 +137,7 @@ async ${methodName}(message){
  * @throws {Error} If message validation fails against all schemas
  */
 static ${methodName}(message, socket, schemas) {
-  if (!schemas || schemas.length === 0) {
-    socket.send(JSON.stringify(message));
-    return { isValid: true };
-  }
-  const allValidationErrors = [];
-  for (const compiledSchema of schemas) {
-    const validationResult = validateMessage(compiledSchema, message);
-    if (validationResult.isValid) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    if (validationResult.validationErrors) {
-      allValidationErrors.push(...validationResult.validationErrors);
-    }
-  }
-  // No schema matched: surface the failure instead of silently dropping the message.
-  throw new Error('Message validation failed for ${methodName}: ' + JSON.stringify(allValidationErrors));
+  return sendOperations${toJSPropertyAccess(methodName)}(message, socket, schemas);
 }`
     };
   },

@@ -215,9 +215,8 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 //////////////////////////////////////////////////
 
 const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
-const path = require('path');
-const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+const { compileOperationSchemas } = require('./schemas');
+const sendOperations = require('./sendOperations');
 class HoppscotchClient {
 
   /*
@@ -236,7 +235,6 @@ class HoppscotchClient {
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
     this.schemasCompiled = false;
-    this.sendOperationsId = [\\"sendEchoMessage\\"];
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
@@ -333,8 +331,8 @@ class HoppscotchClient {
   }
 
   /**
-   * Initialize and compile all schemas for operations defined.
-   * This should be called once after creating the client instance.
+   * Initialize and compile all schemas for operations defined, send and receive.
+   * The schemas module compiles them once for all client instances, so only the first call does the work.
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
@@ -346,26 +344,20 @@ class HoppscotchClient {
     }
 
     try {
-      // Compile schemas for all send operations
-      for (const operationId of this.sendOperationsId) {
-        this.compiledSchemas[operationId] = await compileSchemasByOperationId(asyncapiFilepath, operationId);
-      }
+      this.compiledSchemas = await compileOperationSchemas();
       this.schemasCompiled = true;
-      console.log('Schemas initialized successfully for operations:', this.sendOperationsId.join(', '));
+      console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
       console.error('Error initializing schemas:', error);
       this.schemasCompiled = false;
-      if (error instanceof Error) {
-        error.message = \`Schema compilation failed: \${error.message}\`;
-        throw error;
-      } else {
-        throw new Error(\`Schema compilation failed: \${String(error)}\`);
-      }
+      // A new error for each caller: client instances share the error of a failed compilation, so its message must stay as it is.
+      throw new Error(\`Schema compilation failed: \${error instanceof Error ? error.message : String(error)}\`, { cause: error });
     }
   }
 
   /**
    * Sends a sendEchoMessage message over the WebSocket connection.
+   * The function of this operation in the sendOperations module does the work, so a server can send the same way.
    *
    * This static method has no access to the instance error handlers or the throwSendErrors
    * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -381,23 +373,7 @@ class HoppscotchClient {
    * @throws {Error} If message validation fails against all schemas
    */
   static sendEchoMessage(message, socket, schemas) {
-    if (!schemas || schemas.length === 0) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    const allValidationErrors = [];
-    for (const compiledSchema of schemas) {
-      const validationResult = validateMessage(compiledSchema, message);
-      if (validationResult.isValid) {
-        socket.send(JSON.stringify(message));
-        return { isValid: true };
-      }
-      if (validationResult.validationErrors) {
-        allValidationErrors.push(...validationResult.validationErrors);
-      }
-    }
-    // No schema matched: surface the failure instead of silently dropping the message.
-    throw new Error('Message validation failed for sendEchoMessage: ' + JSON.stringify(allValidationErrors));
+    return sendOperations.sendEchoMessage(message, socket, schemas);
   }
 
   /**
@@ -499,6 +475,90 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendEchoMessage message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendEchoMessage = (message, socket, schemas) => validateAndSend('sendEchoMessage', message, socket, schemas);
+
+module.exports = sendOperations;
 "
 `;
 
@@ -717,9 +777,8 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 //////////////////////////////////////////////////
 
 const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
-const path = require('path');
-const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+const { compileOperationSchemas } = require('./schemas');
+const sendOperations = require('./sendOperations');
 class HoppscotchEchoWebSocketClient {
 
   /*
@@ -738,7 +797,6 @@ class HoppscotchEchoWebSocketClient {
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
     this.schemasCompiled = false;
-    this.sendOperationsId = [\\"sendEchoMessage\\"];
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
@@ -835,8 +893,8 @@ class HoppscotchEchoWebSocketClient {
   }
 
   /**
-   * Initialize and compile all schemas for operations defined.
-   * This should be called once after creating the client instance.
+   * Initialize and compile all schemas for operations defined, send and receive.
+   * The schemas module compiles them once for all client instances, so only the first call does the work.
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
@@ -848,26 +906,20 @@ class HoppscotchEchoWebSocketClient {
     }
 
     try {
-      // Compile schemas for all send operations
-      for (const operationId of this.sendOperationsId) {
-        this.compiledSchemas[operationId] = await compileSchemasByOperationId(asyncapiFilepath, operationId);
-      }
+      this.compiledSchemas = await compileOperationSchemas();
       this.schemasCompiled = true;
-      console.log('Schemas initialized successfully for operations:', this.sendOperationsId.join(', '));
+      console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
       console.error('Error initializing schemas:', error);
       this.schemasCompiled = false;
-      if (error instanceof Error) {
-        error.message = \`Schema compilation failed: \${error.message}\`;
-        throw error;
-      } else {
-        throw new Error(\`Schema compilation failed: \${String(error)}\`);
-      }
+      // A new error for each caller: client instances share the error of a failed compilation, so its message must stay as it is.
+      throw new Error(\`Schema compilation failed: \${error instanceof Error ? error.message : String(error)}\`, { cause: error });
     }
   }
 
   /**
    * Sends a sendEchoMessage message over the WebSocket connection.
+   * The function of this operation in the sendOperations module does the work, so a server can send the same way.
    *
    * This static method has no access to the instance error handlers or the throwSendErrors
    * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -883,23 +935,7 @@ class HoppscotchEchoWebSocketClient {
    * @throws {Error} If message validation fails against all schemas
    */
   static sendEchoMessage(message, socket, schemas) {
-    if (!schemas || schemas.length === 0) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    const allValidationErrors = [];
-    for (const compiledSchema of schemas) {
-      const validationResult = validateMessage(compiledSchema, message);
-      if (validationResult.isValid) {
-        socket.send(JSON.stringify(message));
-        return { isValid: true };
-      }
-      if (validationResult.validationErrors) {
-        allValidationErrors.push(...validationResult.validationErrors);
-      }
-    }
-    // No schema matched: surface the failure instead of silently dropping the message.
-    throw new Error('Message validation failed for sendEchoMessage: ' + JSON.stringify(allValidationErrors));
+    return sendOperations.sendEchoMessage(message, socket, schemas);
   }
 
   /**
@@ -1001,6 +1037,90 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendEchoMessage message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendEchoMessage = (message, socket, schemas) => validateAndSend('sendEchoMessage', message, socket, schemas);
+
+module.exports = sendOperations;
 "
 `;
 
@@ -1168,9 +1288,8 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 //////////////////////////////////////////////////
 
 const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
-const path = require('path');
-const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+const { compileOperationSchemas } = require('./schemas');
+const sendOperations = require('./sendOperations');
 class PostmanEchoWebSocketClientClient {
 
   /*
@@ -1189,7 +1308,6 @@ class PostmanEchoWebSocketClientClient {
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
     this.schemasCompiled = false;
-    this.sendOperationsId = [\\"sendEchoMessage\\"];
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
@@ -1286,8 +1404,8 @@ class PostmanEchoWebSocketClientClient {
   }
 
   /**
-   * Initialize and compile all schemas for operations defined.
-   * This should be called once after creating the client instance.
+   * Initialize and compile all schemas for operations defined, send and receive.
+   * The schemas module compiles them once for all client instances, so only the first call does the work.
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
@@ -1299,26 +1417,20 @@ class PostmanEchoWebSocketClientClient {
     }
 
     try {
-      // Compile schemas for all send operations
-      for (const operationId of this.sendOperationsId) {
-        this.compiledSchemas[operationId] = await compileSchemasByOperationId(asyncapiFilepath, operationId);
-      }
+      this.compiledSchemas = await compileOperationSchemas();
       this.schemasCompiled = true;
-      console.log('Schemas initialized successfully for operations:', this.sendOperationsId.join(', '));
+      console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
       console.error('Error initializing schemas:', error);
       this.schemasCompiled = false;
-      if (error instanceof Error) {
-        error.message = \`Schema compilation failed: \${error.message}\`;
-        throw error;
-      } else {
-        throw new Error(\`Schema compilation failed: \${String(error)}\`);
-      }
+      // A new error for each caller: client instances share the error of a failed compilation, so its message must stay as it is.
+      throw new Error(\`Schema compilation failed: \${error instanceof Error ? error.message : String(error)}\`, { cause: error });
     }
   }
 
   /**
    * Sends a sendEchoMessage message over the WebSocket connection.
+   * The function of this operation in the sendOperations module does the work, so a server can send the same way.
    *
    * This static method has no access to the instance error handlers or the throwSendErrors
    * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -1334,23 +1446,7 @@ class PostmanEchoWebSocketClientClient {
    * @throws {Error} If message validation fails against all schemas
    */
   static sendEchoMessage(message, socket, schemas) {
-    if (!schemas || schemas.length === 0) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    const allValidationErrors = [];
-    for (const compiledSchema of schemas) {
-      const validationResult = validateMessage(compiledSchema, message);
-      if (validationResult.isValid) {
-        socket.send(JSON.stringify(message));
-        return { isValid: true };
-      }
-      if (validationResult.validationErrors) {
-        allValidationErrors.push(...validationResult.validationErrors);
-      }
-    }
-    // No schema matched: surface the failure instead of silently dropping the message.
-    throw new Error('Message validation failed for sendEchoMessage: ' + JSON.stringify(allValidationErrors));
+    return sendOperations.sendEchoMessage(message, socket, schemas);
   }
 
   /**
@@ -1452,5 +1548,89 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for postman echo: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for postman echo: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendEchoMessage message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendEchoMessage = (message, socket, schemas) => validateAndSend('sendEchoMessage', message, socket, schemas);
+
+module.exports = sendOperations;
 "
 `;

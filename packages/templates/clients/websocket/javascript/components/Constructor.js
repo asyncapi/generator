@@ -1,8 +1,6 @@
 import { Text } from '@asyncapi/generator-react-sdk';
 
-export function Constructor({ serverUrl, sendOperations }) {
-  const sendOperationsId = sendOperations.map((operation) => operation.id());
-  const sendOperationsArray = JSON.stringify(sendOperationsId);
+export function Constructor({ serverUrl }) {
   // Why: server-variable defaults are user-controlled and may contain quotes,
   // backslashes or line breaks. Serialize the URL as a JS string literal so the
   // generated client stays syntactically valid and cannot be injected into.
@@ -27,7 +25,6 @@ constructor(url, throwSendErrors = true) {
   this.outgoingProcessors = [];
   this.compiledSchemas = {};
   this.schemasCompiled = false;
-  this.sendOperationsId = ${sendOperationsArray};
   this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
 }
 `

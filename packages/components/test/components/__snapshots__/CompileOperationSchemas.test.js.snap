@@ -1,0 +1,88 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`Testing of CompileOperationSchemas function render javascript module that reads asyncapi.json for a JSON document 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.json');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };"
+`;
+
+exports[`Testing of CompileOperationSchemas function render javascript module that reads asyncapi.yaml next to it for a YAML document 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };"
+`;
+
+exports[`Testing of CompileOperationSchemas function render javascript module that reads the AsyncAPI file from asyncapiFileDir 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, '../../docs/asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };"
+`;

@@ -1,0 +1,94 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`Testing of SendOperationFunctions function render javascript module that exports an empty object without send operations 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+module.exports = sendOperations;"
+`;
+
+exports[`Testing of SendOperationFunctions function render javascript module with one function for every send operation 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendUserSignedup message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendUserSignedup = (message, socket, schemas) => validateAndSend('sendUserSignedup', message, socket, schemas);
+
+module.exports = sendOperations;"
+`;

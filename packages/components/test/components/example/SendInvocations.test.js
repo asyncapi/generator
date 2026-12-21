@@ -46,4 +46,16 @@ describe('Testing of SendInvocations function', () => {
       <SendInvocations language="ruby" instanceName="echoClient" sendOps={sendOps} />
     )).toThrow(/Unsupported language "ruby"\. Supported languages:/);
   });
+
+  it.each(['javascript', 'dart'])('calls %s method by its valid name when the operation id has a hyphen', (language) => {
+    const result = render(
+      <SendInvocations
+        language={language}
+        instanceName="chat"
+        sendOps={[{ id: () => 'send-message', messages: () => ({ isEmpty: () => true }) }]}
+      />
+    );
+    expect(result).toContain('chat.sendMessage(');
+    expect(result).not.toContain('send-message(');
+  });
 });

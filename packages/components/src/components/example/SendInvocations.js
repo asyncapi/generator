@@ -3,6 +3,7 @@ import {
   getOperationMessages,
   getMessageExamples,
   toSnakeCase,
+  toMethodName,
 } from '@asyncapi/generator-helpers';
 import { unsupportedLanguage } from '../../utils/ErrorHandling';
 
@@ -97,7 +98,7 @@ const sendInvocationsConfig = {
   javascript: ({ instanceName, sendOps }) => {
     if (!sendOps || sendOps.length === 0) return null;
     const calls = sendOps
-      .map((op) => `      await ${instanceName}.${op.id()}(${resolvePayloadLiteral(op, toJsLiteral)});`)
+      .map((op) => `      await ${instanceName}.${toMethodName(op.id())}(${resolvePayloadLiteral(op, toJsLiteral)});`)
       .join('\n');
     return {
       text: `for (let i = 0; i < ${ITERATIONS}; i++) {
@@ -132,7 +133,7 @@ ${calls}
   dart: ({ instanceName, sendOps }) => {
     if (!sendOps || sendOps.length === 0) return null;
     const calls = sendOps
-      .map((op) => `    ${instanceName}.${op.id()}(${resolvePayloadLiteral(op, toDartLiteral)});`)
+      .map((op) => `    ${instanceName}.${toMethodName(op.id())}(${resolvePayloadLiteral(op, toDartLiteral)});`)
       .join('\n');
     return {
       text: `for (var i = 0; i < ${ITERATIONS}; i++) {

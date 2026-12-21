@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { toSnakeCase } from '@asyncapi/generator-helpers';
+import { toSnakeCase, toMethodName } from '@asyncapi/generator-helpers';
 import { unsupportedLanguage, invalidClientName, invalidOperation } from '../utils/ErrorHandling';
 
 /**
@@ -78,7 +78,8 @@ def ${staticMethodName}(message, socket):
     };
   },
   javascript: (operation, clientName) => {
-    const methodName = operation.id();
+    const operationId = operation.id();
+    const methodName = toMethodName(operationId);
     return {
       nonStaticMethod: `/**
  * Instance method version of ${methodName} that uses the client's own WebSocket connection.
@@ -105,7 +106,7 @@ async ${methodName}(message){
   for (const processor of this.outgoingProcessors) {
     processedMessage = processor(processedMessage) ?? processedMessage;
   }
-  const schemas = this.compiledSchemas['${methodName}'];
+  const schemas = this.compiledSchemas['${operationId}'];
   try {
     return ${clientName}.${methodName}(processedMessage, this.websocket, schemas);
   } catch (error) {
@@ -157,7 +158,7 @@ static ${methodName}(message, socket, schemas) {
     };
   },
   dart: (operation) => {
-    const methodName = operation.id();
+    const methodName = toMethodName(operation.id());
     return {
       nonStaticMethod: `/// Send a ${methodName} message to the server
 /// Runs any registered outgoing processors on the message before sending.

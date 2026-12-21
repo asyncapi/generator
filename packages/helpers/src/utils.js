@@ -81,6 +81,17 @@ const toCamelCase = (inputStr) => {
     .replace(/^./, (match) => match.toLowerCase());
 };
 
+/**
+ * Turn an operation ID into a valid method name. IDs that are already valid
+ * identifiers are returned unchanged; others (e.g. `send-message`) are camelCased (`sendMessage`).
+ *
+ * @param {string} operationId
+ * @returns {string}
+ */
+const toMethodName = (operationId) => {
+  return (/^[A-Za-z_$][\w$]*$/).test(operationId) ? operationId : toCamelCase(operationId);
+};
+
 const lowerFirst = (inputStr) => {
   return inputStr.charAt(0).toLowerCase() + inputStr.slice(1);
 };
@@ -95,6 +106,7 @@ module.exports = {
   getInfo,
   toSnakeCase,
   toCamelCase,
+  toMethodName,
   lowerFirst,
   upperFirst
 };

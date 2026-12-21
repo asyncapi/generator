@@ -133,4 +133,28 @@ describe('Testing of SendOperation function', () => {
       )
     ).toThrow(/Invalid AsyncAPI operation. Expected a valid operation with id()/);
   });
+
+  describe('operation id that is not a valid identifier', () => {
+    const hyphenated = [{ id: () => 'send-message' }];
+
+    test('javascript generates a valid method but keeps the raw id for the schema lookup', () => {
+      const result = render(
+        <SendOperations language="javascript" clientName="Chat" sendOperations={hyphenated} />
+      );
+      // Throws a SyntaxError if a method name is not a valid identifier.
+      expect(() => new Function(`class Chat {\n${result}\n}`)).not.toThrow();
+      expect(result).toContain('static sendMessage(');
+      expect(result).toContain('async sendMessage(');
+      expect(result).toContain('this.compiledSchemas[\'send-message\']');
+      expect(result).not.toContain('send-message(');
+    });
+
+    test('dart generates a valid method name', () => {
+      const result = render(
+        <SendOperations language="dart" clientName="Chat" sendOperations={hyphenated} />
+      );
+      expect(result).toContain('void sendMessage(dynamic message)');
+      expect(result).not.toContain('send-message(');
+    });
+  });
 });

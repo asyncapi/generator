@@ -1,6 +1,6 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst } = require('@asyncapi/generator-helpers');
+const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, toMethodName, lowerFirst, upperFirst } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
@@ -247,5 +247,17 @@ describe('upperFirst', () => {
     const actualResult = upperFirst('a');
     const expectedResult = 'A';
     expect(actualResult).toBe(expectedResult);
+  });
+});
+describe('toMethodName', () => {
+  it('keeps IDs that are already valid identifiers unchanged', () => {
+    expect(toMethodName('sendMessage')).toBe('sendMessage');
+    expect(toMethodName('SendMessage')).toBe('SendMessage');
+    expect(toMethodName('send_message')).toBe('send_message');
+  });
+
+  it('camelCases IDs that are not valid identifiers', () => {
+    expect(toMethodName('send-message')).toBe('sendMessage');
+    expect(toMethodName('send.user message')).toBe('sendUserMessage');
   });
 });

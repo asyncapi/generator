@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: update-generator-docs-website
+  cancel-in-progress: false
+
 jobs:
   Make-PR:
     name: Make PR on website repository with updated latest generator documentation

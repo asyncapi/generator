@@ -8,6 +8,8 @@ This `test` directory contains two types of testing:
 
 The acceptance tests check different clients with tests written in their respective languages. So JavaScript client is tested with JavaScript test, and Python with Python tests, and so on.
 
+For JavaScript, keep Microcks contract tests in `test/javascript/acceptance.test.js`. Put standalone client behavior tests alongside it in files ending in `.test.js` or `.spec.js` so Jest discovers them. These tests can use a local WebSocket server and reuse the generated client. The `acceptance` CI job runs both types of tests for its `js` matrix entry using the `test-js` Compose profile.
+
 ## Prerequisites
 
 Install [Podman](https://podman.io/docs/installation). 
@@ -18,13 +20,15 @@ You can also install [docker-compose](https://docs.docker.com/compose/install/) 
 
 To run tests: 
 
+1. From the repository root, generate the clients that the tests use: `npm run packages:test`. The tests load the clients from each template's `test/temp/snapshotTestResult` directory and fail without them. Then return to this `test` directory.
+
 1. Go to microcks directory: `cd microcks-setup`
 
 1. Setup infra based on Microcks and proper AsyncAPI documents: `podman compose -f microcks-podman.yml --profile infra up -d`
 
     > You need to remember about `--profile infra` to run whole setup with tests. This way you ensure that the `asyncapi-bundler` service produces `__fixtures__/bundled.yml`, which the importer container will import into Microcks.
 
-1. Run tests for given client, for example `podman compose -f microcks-podman.yml --profile test-js up --abort-on-container-exit` to run JS client tests. Use `test-py` profile for Python client tests and `test-java` for Java client tests.
+1. Run tests for given client, for example `podman compose -f microcks-podman.yml --profile test-js up --abort-on-container-exit` to run JS client tests. Use `test-py` profile for Python client tests, `test-java` for Java client tests, and `test-dart` for Dart client tests.
 
 ## Testing Clients with Microcks
 

@@ -69,7 +69,7 @@ function getQueryParamsForAllChannels(channels) {
       // empty-string default must not collapse into "no default", otherwise
       // templates cannot tell `mode=` apart from omitting the parameter.
       const hasDefault = schema !== null && typeof schema === 'object'
-        && Object.prototype.hasOwnProperty.call(schema, 'default')
+        && Object.hasOwn(schema, 'default')
         && schema.default !== undefined && schema.default !== null;
       channelParams.set(key, hasDefault ? String(schema.default) : undefined);
     }

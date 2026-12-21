@@ -1,6 +1,8 @@
 // Usage (run from the repo root):
 //   node .claude/skills/review-pr-security/scripts/review.js <PR number | PR URL>
 //   node .claude/skills/review-pr-security/scripts/review.js --clean <PR number | PR URL>
+//   node .claude/skills/review-pr-security/scripts/review.js --reviewed <facts file> <ok | care | block> <clean | findings | incomplete>
+//   node .claude/skills/review-pr-security/scripts/review.js --verify <PR number | PR URL>
 // Collects facts about a pull request from git objects and GitHub, without checking it out, and writes
 // temp/review-pr-security/pr-<number>/run-<id>/facts.json. Exit 0: summary on stdout. Exit 1: one line on stderr.
 const fs = require('node:fs');
@@ -8,7 +10,14 @@ const { execFileSync } = require('node:child_process');
 
 const UPSTREAM = 'https://github.com/asyncapi/generator.git';
 const ROOT = 'temp/review-pr-security';
-const USAGE = 'Usage: review.js [--clean] <PR number | PR URL>';
+const USAGE = 'Usage: review.js [--clean | --verify] <PR number | PR URL>, or review.js --reviewed <facts file> <ok | care | block> <clean | findings | incomplete>';
+const FACTS_FILE = /^temp\/review-pr-security\/pr-(\d+)\/run-[A-Za-z0-9]+\/facts\.json$/;
+// The run-safety verdicts, from lowest to highest, and the word for each that --reviewed takes.
+const VERDICTS = { ok: 'OK TO RUN', care: 'RUN WITH CARE', block: 'DO NOT RUN' };
+const VERDICT_ORDER = Object.values(VERDICTS);
+// The Merge safety of the report: `clean` for NO SECURITY FINDINGS, `findings` for FINDINGS or LIKELY MALICIOUS,
+// `incomplete` for INCOMPLETE.
+const MERGE_SAFETY = ['clean', 'findings', 'incomplete'];
 const PR_URL = /^https:\/\/github\.com\/asyncapi\/generator\/pull\/(\d+)/;
 const SHA = /^[0-9a-f]{40}$/;
 const SYMLINK = '120000';
@@ -449,6 +458,79 @@ function afterApproval(reviews, head, commits) {
   };
 }
 
+// Where the last reviewed head of each PR is recorded. Why: in the git common directory, so every worktree of the
+// clone shares it and `--clean` keeps it. A review in one worktree then counts in all of them.
+const reviewedFile = (number) => `${git(['rev-parse', '--git-common-dir']).trim()}/pr-security/reviewed/pr-${number}.json`;
+
+function readReviewed(number) {
+  try {
+    const mark = JSON.parse(fs.readFileSync(reviewedFile(number), 'utf8'));
+    return isObject(mark) && SHA.test(String(mark.head)) && VERDICT_ORDER.includes(mark.runSafety) && SHA.test(String(mark.mergeBase))
+      && MERGE_SAFETY.includes(mark.mergeSafety) ? mark : null;
+  } catch {
+    return null;
+  }
+}
+
+// {path: {mode, id}} of every blob and submodule in a commit's tree. Read with -z, so no file name reaches a command line.
+function treeIds(commit) {
+  const ids = new Map();
+  for (const entry of git(['ls-tree', '-r', '-z', '--full-tree', commit]).split('\0').filter(Boolean)) {
+    const tab = entry.indexOf('\t');
+    const [mode, , id] = entry.slice(0, tab).split(' ');
+    ids.set(entry.slice(tab + 1), { mode, id });
+  }
+  return ids;
+}
+
+// One file of the final diff, with the side it is compared against since the review: the reviewed head, or the
+// current base when the file was not in the reviewed diff.
+function sinceReviewFile(f, reviewedPaths, before) {
+  const headMode = f.headBlob || f.headCommit ? f.newMode : null;
+  const headId = f.headBlob || f.headCommit || null;
+  if (!reviewedPaths.has(f.path)) {
+    const baseId = f.baseBlob || f.baseCommit || null;
+    return { path: f.path, newToDiff: true, reviewedMode: baseId ? f.oldMode : null, reviewedId: baseId, headMode, headId };
+  }
+  const old = before.get(f.path) || { mode: null, id: null };
+  return { path: f.path, newToDiff: false, reviewedMode: old.mode, reviewedId: old.id, headMode, headId };
+}
+
+// What changed since the head recorded by the last `--reviewed`, or null when the PR was never marked reviewed.
+// Why: `afterApproval` sees only an approval. A maintainer who reviewed and commented, then waits for fixes, needs
+// to know which commits came after that review before checking the PR out.
+function sinceReview(mark, head, files, commits) {
+  if (mark === null) return null;
+  const reviewed = { head: mark.head, at: mark.at, runSafety: mark.runSafety, mergeSafety: mark.mergeSafety };
+  // Why: as in afterApproval, a reviewed head that is no longer an ancestor was force-pushed away, so what is in the
+  // PR now was never reviewed as a whole.
+  const present = git(['cat-file', '-e', `${mark.head}^{commit}`], true) !== null;
+  if (!(present && isAncestor(mark.head, head))) return { ...reviewed, rewritten: true };
+  const later = new Set(git(['rev-list', `${mark.head}..${head}`]).split('\n').filter(Boolean));
+  const before = treeIds(mark.head);
+  // Why: a merge of the base branch can bring a file into the PR's diff without changing it since the review, for
+  // instance `git merge -s ours`, which keeps the PR's old copy and so undoes what the base branch changed there.
+  // Such a file is listed against the current base, so its diff shows what the PR now does to it.
+  const reviewedPaths = new Set(changedFiles(mark.mergeBase, mark.head).flatMap((f) => [f.path, f.oldPath]));
+  return {
+    ...reviewed,
+    rewritten: false,
+    // Why: only a review that read everything and found nothing can stand for the code it covered. The record keeps
+    // no findings, so after a review with findings, an incomplete one, or one that raised the run-safety verdict,
+    // the whole PR is read again and those findings are found again or shown to be gone.
+    deltaOnly: mark.mergeSafety === 'clean' && mark.runSafety === VERDICTS.ok,
+    // Why: filtered by the PR's own commits, so base-branch commits that a merge brought in are left out.
+    // Why: the full id is given apart from the subject, so the id the agent puts on a command line is a 40-hex value
+    // of its own and never cut out of text the PR wrote.
+    commits: commits.filter((c) => later.has(c.sha)).map((c) => ({ sha: c.sha, subject: c.subject })),
+    // Why: compared by mode as well as id, so a file that became executable or a link since the review is listed.
+    files: files
+      .map((f) => sinceReviewFile(f, reviewedPaths, before))
+      .filter((f) => f.newToDiff || f.reviewedId !== f.headId || f.reviewedMode !== f.headMode)
+      .map((f) => ({ ...f, path: visible(f.path) }))
+  };
+}
+
 const QUERY = `query($number: Int!) {
   repository(owner: "asyncapi", name: "generator") {
     pullRequest(number: $number) {
@@ -474,7 +556,7 @@ function fetchPr(number) {
   return pr;
 }
 
-function collect(pr) {
+function collect(pr, mark) {
   const base = pr.baseRefOid;
   const head = pr.headRefOid;
   const mergeBase = (git(['merge-base', base, head], true) || '').trim();
@@ -496,9 +578,9 @@ function collect(pr) {
     after: oid(e.afterCommit)
   }));
 
-  let runSafety = 'OK TO RUN';
-  if (flags.length > 0 || files.some((f) => f.risk === 'high')) runSafety = 'RUN WITH CARE';
-  if (flags.some((f) => f.severity === 'block')) runSafety = 'DO NOT RUN';
+  let runSafety = VERDICTS.ok;
+  if (flags.length > 0 || files.some((f) => f.risk === 'high')) runSafety = VERDICTS.care;
+  if (flags.some((f) => f.severity === 'block')) runSafety = VERDICTS.block;
   return {
     pr: {
       number: pr.number,
@@ -518,6 +600,7 @@ function collect(pr) {
       forcePushCount: total(pr.timelineItems, 'filteredCount'),
       forcePushes,
       afterApproval: afterApproval(pr.reviews, head, commits),
+      sinceReview: sinceReview(mark, head, files, commits),
       touchedThenReverted: touchedThenReverted(mergeBase, head, files)
     },
     commits: commits.map(({ message, parentCount, ...rest }) => rest),
@@ -547,13 +630,18 @@ function clean(number, dir) {
   print({ removed: { refs, work_dir: dir } });
 }
 
+function sinceReviewSummary(since) {
+  if (since === null) return null;
+  return since.rewritten ? 'rewritten' : `${since.commits.length} commits`;
+}
+
 function review(number, dir) {
   // Why: a shallow clone holds part of the history, so a commit of the PR can be missing from it. The commit list
   // would then come out short and an approved commit would read as force-pushed away, with no sign of either.
   if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') {
     throw new Error('This clone is shallow, so the history of a PR cannot be read in full. Run `git fetch --unshallow` and try again.');
   }
-  const facts = collect(fetchPr(number));
+  const facts = collect(fetchPr(number), readReviewed(number));
   fs.mkdirSync(dir, { recursive: true });
   // Why: a folder of its own for each run, so a second review of the same PR cannot replace the facts of this one.
   const factsFile = `${fs.mkdtempSync(`${dir}/run-`).replaceAll('\\', '/')}/facts.json`;
@@ -565,18 +653,86 @@ function review(number, dir) {
     run_safety: facts.runSafety,
     flags: count(facts.flags, 'severity', ['block', 'warn']),
     files: count(facts.files, 'risk', ['high', 'code', 'docs']),
-    force_pushes: facts.history.forcePushCount
+    force_pushes: facts.history.forcePushCount,
+    since_review: sinceReviewSummary(facts.history.sinceReview)
   });
+}
+
+// Records the head of a run as reviewed, with the run-safety and merge-safety verdicts of the printed report.
+// Why: the verdicts are given, not taken from the facts, because step 5 can raise them. Run safety is never
+// recorded lower than the facts say, nor below RUN WITH CARE for an incomplete review, as step 5 requires. An earlier record is no floor: a review reads only the changes
+// since an earlier one when that one was clean and `OK TO RUN` (see sinceReview), and reads the whole PR
+// otherwise, so a later commit that takes the bad code out can bring the verdict down again.
+function markReviewed(factsFile, word, mergeSafety) {
+  const facts = JSON.parse(fs.readFileSync(factsFile, 'utf8'));
+  const number = Number(factsFile.match(FACTS_FILE)[1]);
+  const valid = isObject(facts) && isObject(facts.pr) && isObject(facts.range) && facts.pr.number === number
+    && SHA.test(String(facts.range.head)) && SHA.test(String(facts.range.mergeBase)) && VERDICT_ORDER.includes(facts.runSafety);
+  if (!valid) throw new Error(`${factsFile} is not a facts file of PR #${number}.`);
+  const levels = [VERDICT_ORDER.indexOf(VERDICTS[word]), VERDICT_ORDER.indexOf(facts.runSafety)];
+  if (mergeSafety === 'incomplete') levels.push(VERDICT_ORDER.indexOf(VERDICTS.care));
+  const runSafety = VERDICT_ORDER[Math.max(...levels)];
+  const mark = { head: facts.range.head, mergeBase: facts.range.mergeBase, runSafety, mergeSafety, at: new Date().toISOString() };
+  const file = reviewedFile(number);
+  fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
+  // Why: written to a file of its own, then renamed over the record, so a run in another worktree never reads a
+  // record half written and takes it for no review at all.
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(mark, null, 2)}\n`);
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+  print({ reviewed: { pr: number, ...mark } });
+}
+
+// Compares the PR's head on GitHub with the head last marked reviewed, and gives the commands that check out
+// exactly that head. Why: `gh pr checkout` takes whatever the branch holds at that moment, and the author can push
+// between a review and a checkout. A commit id cannot change, so checking out the reviewed id is safe from that.
+function verify(number) {
+  const query = 'query($number: Int!) { repository(owner: "asyncapi", name: "generator") { pullRequest(number: $number) { headRefOid state } } }';
+  const data = JSON.parse(run('gh', ['api', 'graphql', '-f', `query=${query}`, '-F', `number=${number}`])).data;
+  const pr = data && data.repository && data.repository.pullRequest;
+  if (!pr || !SHA.test(String(pr.headRefOid))) throw new Error(`PR #${number} not found on asyncapi/generator.`);
+  const mark = readReviewed(number);
+  let status = 'NOT REVIEWED';
+  if (mark !== null) status = mark.head === pr.headRefOid ? 'UNCHANGED' : 'CHANGED';
+  const result = { pr: number, state: pr.state, head: pr.headRefOid, status, reviewed: mark };
+  if (status === 'UNCHANGED' && mark.runSafety === VERDICTS.care) {
+    result.caution = 'RUN WITH CARE: install with `npm install --ignore-scripts`, and do not open the worktree in an agent or an editor with workspace trust.';
+  }
+  if (status === 'UNCHANGED' && mark.mergeSafety !== 'clean') {
+    result.mergeCaution = `The review's merge safety was ${mark.mergeSafety}: read its report before running the PR.`;
+  }
+  if (status === 'UNCHANGED' && mark.runSafety !== VERDICTS.block) {
+    const short = mark.head.slice(0, 7);
+    result.checkout = [
+      `git fetch --no-tags ${UPSTREAM} ${mark.head}`,
+      `git worktree add --detach ../generator-pr-${number}-${short} ${mark.head}`
+    ];
+  }
+  print(result);
+}
+
+function markFromArgs(argv) {
+  if (argv.length !== 4 || !FACTS_FILE.test(argv[1]) || !Object.hasOwn(VERDICTS, argv[2]) || !MERGE_SAFETY.includes(argv[3])) throw new Error(USAGE);
+  markReviewed(argv[1], argv[2], argv[3]);
 }
 
 function main(argv) {
   if (!fs.existsSync('.git')) throw new Error('Run this from the repository root.');
-  const cleaning = argv[0] === '--clean';
-  const target = String(argv[cleaning ? 1 : 0] || '');
+  if (argv[0] === '--reviewed') {
+    markFromArgs(argv);
+    return;
+  }
+  const mode = ['--clean', '--verify'].includes(argv[0]) ? argv[0] : null;
+  const target = String(argv[mode ? 1 : 0] || '');
   const number = Number((/^\d+$/).test(target) ? target : (target.match(PR_URL) || [])[1]);
-  if (argv.length !== (cleaning ? 2 : 1) || !Number.isSafeInteger(number) || number < 1) throw new Error(USAGE);
+  if (argv.length !== (mode ? 2 : 1) || !Number.isSafeInteger(number) || number < 1) throw new Error(USAGE);
   const dir = `${ROOT}/pr-${number}`;
-  if (cleaning) clean(number, dir);
+  if (mode === '--clean') clean(number, dir);
+  else if (mode === '--verify') verify(number);
   else review(number, dir);
 }
 

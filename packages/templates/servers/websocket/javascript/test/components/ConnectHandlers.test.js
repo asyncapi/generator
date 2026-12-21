@@ -14,14 +14,14 @@ describe('ConnectHandlers component', () => {
     channels = parseResult.document.channels();
   });
 
-  test('renders one connect handler for every send operation of the channel', () => {
+  test('renders one connect handler for every send operation of the channel, which sends the example message of the operation', () => {
     const operations = channels.get('marketData').operations().filterBySend();
     const result = render(<ConnectHandlers operations={operations} />);
 
     expect(result).toMatchSnapshot();
   });
 
-  test('writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary', () => {
+  test('writes an operation id that is not a valid identifier in brackets, keeps the end of a comment out of the summary, and sends nothing without an example', () => {
     const operations = channels.get('sandboxAccount').operations().filterBySend();
     const result = render(<ConnectHandlers operations={operations} />);
 

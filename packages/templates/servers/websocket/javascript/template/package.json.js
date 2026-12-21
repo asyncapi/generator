@@ -25,6 +25,8 @@ export default function ({ asyncapi }) {
       node: '>=22.1.0'
     },
     dependencies: {
+      // src/lib/schemas.js calls compileSchemasForAllOperations, which @asyncapi/keeper has from version 0.6.0.
+      '@asyncapi/keeper': '^0.6.0',
       ws: '^8'
     }
   };

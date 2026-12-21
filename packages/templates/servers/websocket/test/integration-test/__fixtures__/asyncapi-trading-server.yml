@@ -214,6 +214,11 @@ components:
             enum: [online, maintenance, cancel_only]
           version:
             type: string
+      examples:
+        - name: online
+          payload:
+            status: online
+            version: 2.3.0
 
     bookSnapshot:
       payload:
@@ -223,6 +228,15 @@ components:
             $ref: '#/components/schemas/priceLevels'
           asks:
             $ref: '#/components/schemas/priceLevels'
+      examples:
+        - name: oneLevelEachSide
+          payload:
+            bids:
+              - price: '54350.40'
+                quantity: '0.5'
+            asks:
+              - price: '54351.10'
+                quantity: '1.2'
 
     trade:
       payload:
@@ -234,6 +248,12 @@ components:
             type: string
           quantity:
             type: string
+      examples:
+        - name: lastTrade
+          payload:
+            tradeId: 880231
+            price: '54350.40'
+            quantity: '0.25'
 
     subscription:
       payload:
@@ -336,6 +356,12 @@ components:
             enum: [accepted, filled, cancelled, rejected]
           filledQuantity:
             type: string
+      examples:
+        - name: accepted
+          payload:
+            orderId: 1029384756
+            status: accepted
+            filledQuantity: '0'
 
     ping:
       payload:

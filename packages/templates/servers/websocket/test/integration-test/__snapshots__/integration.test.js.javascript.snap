@@ -77,7 +77,11 @@ To connect to another channel, pass its path, with or without the leading slash:
 
 ## Add your logic
 
-The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message that starts with its name: replace it with your own code.
+The handlers are in \`src/api/services/\`, one file per channel: replace what they send with your own code.
+
+A handler that runs when a client connects sends the example message that the AsyncAPI document has for its operation, with the function of the operation in \`src/lib/sendOperations.js\`. The function checks the message against the schemas of the operation and sends it only when one of them accepts it; a message that none accepts throws an error. An operation without an example in the document sends nothing until you add a message.
+
+A handler of a received message answers with a placeholder message that starts with its name.
 
 A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
 
@@ -136,6 +140,11 @@ channels:
                 - cancel_only
             version:
               type: string
+        examples:
+          - name: online
+            payload:
+              status: online
+              version: 2.3.0
   marketData:
     address: /marketdata/{symbol}
     description: Order book and trades of one symbol.
@@ -171,6 +180,15 @@ channels:
                     type: string
                   quantity:
                     type: string
+        examples:
+          - name: oneLevelEachSide
+            payload:
+              bids:
+                - price: '54350.40'
+                  quantity: '0.5'
+              asks:
+                - price: '54351.10'
+                  quantity: '1.2'
       trade:
         payload:
           type: object
@@ -181,6 +199,12 @@ channels:
               type: string
             quantity:
               type: string
+        examples:
+          - name: lastTrade
+            payload:
+              tradeId: 880231
+              price: '54350.40'
+              quantity: '0.25'
       subscription:
         payload:
           type: object
@@ -317,6 +341,12 @@ channels:
                 - rejected
             filledQuantity:
               type: string
+        examples:
+          - name: accepted
+            payload:
+              orderId: 1029384756
+              status: accepted
+              filledQuantity: '0'
       ping:
         payload:
           type: object
@@ -503,6 +533,11 @@ components:
               - cancel_only
           version:
             type: string
+      examples:
+        - name: online
+          payload:
+            status: online
+            version: 2.3.0
     bookSnapshot:
       payload:
         type: object
@@ -525,6 +560,15 @@ components:
                   type: string
                 quantity:
                   type: string
+      examples:
+        - name: oneLevelEachSide
+          payload:
+            bids:
+              - price: '54350.40'
+                quantity: '0.5'
+            asks:
+              - price: '54351.10'
+                quantity: '1.2'
     trade:
       payload:
         type: object
@@ -535,6 +579,12 @@ components:
             type: string
           quantity:
             type: string
+      examples:
+        - name: lastTrade
+          payload:
+            tradeId: 880231
+            price: '54350.40'
+            quantity: '0.25'
     subscription:
       payload:
         type: object
@@ -657,6 +707,12 @@ components:
               - rejected
           filledQuantity:
             type: string
+      examples:
+        - name: accepted
+          payload:
+            orderId: 1029384756
+            status: accepted
+            filledQuantity: '0'
     ping:
       payload:
         type: object
@@ -847,6 +903,7 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
 "const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const config = require('../lib/config');
+const { compileOperationSchemas } = require('../lib/schemas');
 const routes = require('./routes');
 
 // Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
@@ -883,7 +940,11 @@ const findRoute = (pathname) => {
   return null;
 };
 
-const start = () => {
+const start = async () => {
+  // The schemas are compiled before the server listens: an AsyncAPI document that can't be read or compiled
+  // stops the server here, and not on the first message of a client.
+  await compileOperationSchemas();
+
   const server = http.createServer((req, res) => {
     res.writeHead(404);
     res.end('Error: path not found');
@@ -921,19 +982,29 @@ const start = () => {
   });
 };
 
-start();
+start().catch((err) => {
+  console.error(\`The server could not start: \${err.message}\`);
+  process.exitCode = 1;
+});
 "
 `;
 
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: market-data.js 1`] = `
-"const service = module.exports = {};
+"const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
 
 /**
  * Send the current order book of the symbol when a client connects.
  * @param {object} ws WebSocket connection.
  */
 service.sendBookSnapshot = async (ws) => {
-  ws.send('Message from sendBookSnapshot: Implement here your business logic that sends messages to a client after it connects.');
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"bids\\":[{\\"price\\":\\"54350.40\\",\\"quantity\\":\\"0.5\\"}],\\"asks\\":[{\\"price\\":\\"54351.10\\",\\"quantity\\":\\"1.2\\"}]};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendBookSnapshot(message, ws, schemas.sendBookSnapshot);
 };
 
 /**
@@ -941,7 +1012,11 @@ service.sendBookSnapshot = async (ws) => {
  * @param {object} ws WebSocket connection.
  */
 service.streamTrades = async (ws) => {
-  ws.send('Message from streamTrades: Implement here your business logic that sends messages to a client after it connects.');
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"tradeId\\":880231,\\"price\\":\\"54350.40\\",\\"quantity\\":\\"0.25\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.streamTrades(message, ws, schemas.streamTrades);
 };
 
 /**
@@ -963,14 +1038,21 @@ service.manageSubscription = async (ws, { message, path, query, params }) => {
 `;
 
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: order-entry.js 1`] = `
-"const service = module.exports = {};
+"const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
 
 /**
  * Send a report each time an order of the account is filled, cancelled or rejected.
  * @param {object} ws WebSocket connection.
  */
 service.sendExecutionReport = async (ws) => {
-  ws.send('Message from sendExecutionReport: Implement here your business logic that sends messages to a client after it connects.');
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"orderId\\":1029384756,\\"status\\":\\"accepted\\",\\"filledQuantity\\":\\"0\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendExecutionReport(message, ws, schemas.sendExecutionReport);
 };
 
 /**
@@ -1039,6 +1121,7 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
     \\"node\\": \\">=22.1.0\\"
   },
   \\"dependencies\\": {
+    \\"@asyncapi/keeper\\": \\"^0.6.0\\",
     \\"ws\\": \\"^8\\"
   }
 }
@@ -1115,15 +1198,145 @@ module.exports = routes;
 "
 `;
 
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, '../../asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendSystemStatus message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendSystemStatus = (message, socket, schemas) => validateAndSend('sendSystemStatus', message, socket, schemas);
+
+/**
+ * Sends a sendBookSnapshot message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendBookSnapshot = (message, socket, schemas) => validateAndSend('sendBookSnapshot', message, socket, schemas);
+
+/**
+ * Sends a streamTrades message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.streamTrades = (message, socket, schemas) => validateAndSend('streamTrades', message, socket, schemas);
+
+/**
+ * Sends a sendExecutionReport message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendExecutionReport = (message, socket, schemas) => validateAndSend('sendExecutionReport', message, socket, schemas);
+
+module.exports = sendOperations;
+"
+`;
+
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: system-status.js 1`] = `
-"const service = module.exports = {};
+"const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
 
 /**
  * Send the status of the exchange when a client connects and each time the status changes.
  * @param {object} ws WebSocket connection.
  */
 service.sendSystemStatus = async (ws) => {
-  ws.send('Message from sendSystemStatus: Implement here your business logic that sends messages to a client after it connects.');
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"status\\":\\"online\\",\\"version\\":\\"2.3.0\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendSystemStatus(message, ws, schemas.sendSystemStatus);
 };
 "
 `;

@@ -44,7 +44,11 @@ To connect to another channel, pass its path, with or without the leading slash:
 
 ## Add your logic
 
-The handlers are in \`src/api/services/\`, one file per channel. Each handler sends a placeholder message that starts with its name: replace it with your own code.
+The handlers are in \`src/api/services/\`, one file per channel: replace what they send with your own code.
+
+A handler that runs when a client connects sends the example message that the AsyncAPI document has for its operation, with the function of the operation in \`src/lib/sendOperations.js\`. The function checks the message against the schemas of the operation and sends it only when one of them accepts it; a message that none accepts throws an error. An operation without an example in the document sends nothing until you add a message.
+
+A handler of a received message answers with a placeholder message that starts with its name.
 
 A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
 

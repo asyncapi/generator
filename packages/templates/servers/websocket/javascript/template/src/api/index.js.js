@@ -1,8 +1,8 @@
 import { File } from '@asyncapi/generator-react-sdk';
 
 /**
- * Generates src/api/index.js, the entry point of the WebSocket server project. It starts the HTTP server
- * and passes each WebSocket connection to the handler that src/api/routes.js maps to the request path.
+ * Generates src/api/index.js, the entry point of the WebSocket server project. It compiles the schemas of the operations
+ * with src/lib/schemas.js, starts the HTTP server and passes each WebSocket connection to the handler that src/api/routes.js maps to the request path.
  *
  * @returns {JSX.Element} A `File` component containing the generated entry point.
  */
@@ -12,6 +12,7 @@ export default function () {
       {`const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const config = require('../lib/config');
+const { compileOperationSchemas } = require('../lib/schemas');
 const routes = require('./routes');
 
 // Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
@@ -48,7 +49,11 @@ const findRoute = (pathname) => {
   return null;
 };
 
-const start = () => {
+const start = async () => {
+  // The schemas are compiled before the server listens: an AsyncAPI document that can't be read or compiled
+  // stops the server here, and not on the first message of a client.
+  await compileOperationSchemas();
+
   const server = http.createServer((req, res) => {
     res.writeHead(404);
     res.end('Error: path not found');
@@ -86,7 +91,10 @@ const start = () => {
   });
 };
 
-start();
+start().catch((err) => {
+  console.error(\`The server could not start: \${err.message}\`);
+  process.exitCode = 1;
+});
 `}
     </File>
   );

@@ -13,6 +13,7 @@
   "author": "Adi-204 <boghawalaadi@gmail.com>",
   "license": "Apache-2.0",
   "dependencies": {
+    "@asyncapi/generator-components": "0.9.4",
     "@asyncapi/generator-helpers": "1.2.0",
     "@asyncapi/generator-react-sdk": "*"
   },

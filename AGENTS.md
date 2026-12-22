@@ -89,9 +89,16 @@ A changeset must name the **published** package a change ships through — not t
 | `packages/components/**` | `@asyncapi/generator-components` |
 | `packages/helpers/**` | `@asyncapi/generator-helpers` |
 | `apps/keeper/**` | `@asyncapi/keeper` |
+| `apps/hooks/**` | `@asyncapi/generator-hooks` |
 | `apps/react-sdk/**` | `@asyncapi/generator-react-sdk` |
 
 A change spanning a shared package and a baked-in template (e.g. `packages/components` + `packages/templates`) needs **one** changeset naming both released packages (`@asyncapi/generator-components` + `@asyncapi/generator`).
+
+The changeset text becomes the CHANGELOG entry, so it must say what changed and where:
+
+- Name each new or changed helper or component, and say how its behavior changed. For example: `getServerUrl` now replaces `{variable}` placeholders with the variable's `default`.
+- For a baked-in template change, list each changed template and language. For example: WebSocket client templates: JavaScript, Python, Dart, Java (Quarkus).
+- A new public export of a published package, such as a new helper in `@asyncapi/generator-helpers` or a new component in `@asyncapi/generator-components`, is a `minor` bump, not `patch`.
 
 ---
 

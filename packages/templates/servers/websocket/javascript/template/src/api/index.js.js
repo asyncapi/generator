@@ -1,20 +1,38 @@
-import { File } from '@asyncapi/generator-react-sdk';
+import { File, Text } from '@asyncapi/generator-react-sdk';
+import { getInfo, getServer } from '@asyncapi/generator-helpers';
+import { DependencyProvider, FileHeaderInfo } from '@asyncapi/generator-components';
 
 /**
  * Generates src/api/index.js, the entry point of the WebSocket server project. It compiles the schemas of the operations
  * with src/lib/schemas.js, starts the HTTP server and passes each WebSocket connection to the handler that src/api/routes.js maps to the request path.
  *
+ * @param {object} context - Template render context.
+ * @param {object} context.asyncapi - The parsed AsyncAPI document.
+ * @param {object} context.params - Template parameters; `server` names the server that the header of the file describes.
  * @returns {JSX.Element} A `File` component containing the generated entry point.
+ * @throws {Error} If the document has no info or no servers, or `params.server` names none of them.
  */
-export default function () {
+export default function ({ asyncapi, params }) {
+  const server = getServer(asyncapi.servers(), params.server);
+
   return (
     <File name="index.js">
-      {`const http = require('node:http');
-const { WebSocketServer } = require('ws');
-const config = require('../lib/config');
-const { compileOperationSchemas } = require('../lib/schemas');
-const routes = require('./routes');
-
+      <FileHeaderInfo
+        info={getInfo(asyncapi)}
+        server={server}
+        language="javascript"
+      />
+      <DependencyProvider
+        language="javascript"
+        role="server"
+        additionalDependencies={[
+          'const config = require(\'../lib/config\');',
+          'const { compileOperationSchemas } = require(\'../lib/schemas\');',
+          'const routes = require(\'./routes\');'
+        ]}
+      />
+      <Text>
+        {`
 // Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
 // a {name} part matches any part of the request path, and its value goes to the handler in params.
 // A request path arrives percent-encoded (a space is %20). It is split into its parts first and each part is decoded after,
@@ -94,8 +112,8 @@ const start = async () => {
 start().catch((err) => {
   console.error(\`The server could not start: \${err.message}\`);
   process.exitCode = 1;
-});
-`}
+});`}
+      </Text>
     </File>
   );
 }

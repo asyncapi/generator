@@ -46,6 +46,52 @@ describe('Testing of DependencyProvider function', () => {
     expect(actual).toMatchSnapshot();
   });
 
+  test('render js websockets server file dependencies correctly', () => {
+    const result = render(
+      <DependencyProvider
+        language="javascript"
+        role="server"
+      />
+    );
+    const actual = result.trim();
+    expect(actual).toBe('const http = require(\'node:http\');\nconst { WebSocketServer } = require(\'ws\');');
+  });
+
+  test('render js websockets server file dependencies correctly with additionalDependencies', () => {
+    const result = render(
+      <DependencyProvider
+        language="javascript"
+        role="server"
+        additionalDependencies={['const routes = require(\'./routes\');']}
+      />
+    );
+    const actual = result.trim();
+    expect(actual).toBe('const http = require(\'node:http\');\nconst { WebSocketServer } = require(\'ws\');\nconst routes = require(\'./routes\');');
+  });
+
+  test('render js websockets client file dependencies with the client role as without a role', () => {
+    const result = render(
+      <DependencyProvider
+        language="javascript"
+        role="client"
+      />
+    );
+    const actual = result.trim();
+    expect(actual).toBe(render(<DependencyProvider language="javascript" />).trim());
+    expect(actual).toBe('const WebSocket = require(\'ws\');');
+  });
+
+  test('throws error when the role is not one of the roles of javascript', () => {
+    expect(() => {
+      render(
+        <DependencyProvider
+          language="javascript"
+          role="invalid"
+        />
+      );
+    }).toThrow(/Unsupported role "invalid". Supported roles: client, server/);
+  });
+
   const javaRoles = ['client', 'connector', 'producer', 'consumer', 'kafkaEndpoint'];
   it.each(javaRoles)('render java quarkus %s websockets file dependencies correctly', (role) => {
     const result = render(

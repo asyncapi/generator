@@ -900,7 +900,16 @@ if (channel) {
 `;
 
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: index.js 1`] = `
-"const http = require('node:http');
+"//////////////////////////////////////////////////
+//
+// Harbor Trading WebSocket API - 2.3.0
+// Protocol: wss
+// Host: ws.harbor.example.com
+// Path: /{apiVersion}
+//
+//////////////////////////////////////////////////
+
+const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const config = require('../lib/config');
 const { compileOperationSchemas } = require('../lib/schemas');

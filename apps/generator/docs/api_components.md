@@ -326,7 +326,7 @@ Renders the top-of-file dependency statements for the selected programming langu
 | props | `Object` | Component props. |
 | props.language | `Language` | The programming language for which to render dependency statements. |
 | props.framework | `string` | The framework (e.g., &#x27;quarkus&#x27; for Java). |
-| props.role | `string` | The role (e.g., &#x27;client&#x27;, &#x27;connector&#x27; for Java). |
+| props.role | `string` | The role (e.g., &#x27;client&#x27;, &#x27;connector&#x27; for Java, &#x27;client&#x27;, &#x27;server&#x27; for JavaScript). Without a role, JavaScript gets the dependencies of a client. |
 | props.additionalDependencies | `Array.<string>` | Optional additional dependencies to include. |
 
 

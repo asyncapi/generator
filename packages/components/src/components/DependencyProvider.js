@@ -9,6 +9,7 @@ import { unsupportedFramework, unsupportedLanguage, unsupportedRole } from '../u
 
 /**
  * Mapping of supported programming languages to their default dependency import statements.
+ * JavaScript has its statements by role, because a server requires other packages than a client.
  *
  * @type {Record<Language, { dependencies: string[] }>}
  */
@@ -17,7 +18,12 @@ const dependenciesConfig = {
     dependencies: ['import json', 'import certifi', 'import threading', 'import websocket']
   },
   javascript: {
-    dependencies: ['const WebSocket = require(\'ws\');']
+    client: {
+      dependencies: ['const WebSocket = require(\'ws\');']
+    },
+    server: {
+      dependencies: ['const http = require(\'node:http\');', 'const { WebSocketServer } = require(\'ws\');']
+    }
   },
   dart: {
     dependencies: ['import \'dart:convert\';', 'import \'package:web_socket_channel/web_socket_channel.dart\';']
@@ -60,6 +66,7 @@ const dependenciesConfig = {
 
 /**
  * Helper function to resolve dependencies for framework and role configurations.
+ * JavaScript has no frameworks, so its language configuration holds the roles and is resolved the same way.
  *
  * @private
  * @param {Object} frameworkConfig - The framework configuration object.
@@ -86,10 +93,11 @@ function resolveFrameworkDependencies(frameworkConfig, role) {
  * @private
  * @param {Language} language - The programming language.
  * @param {string} framework - The framework (e.g., 'quarkus' for Java).
- * @param {string} role - The role (e.g., 'client', 'connector' for Java).
+ * @param {string} role - The role (e.g., 'client', 'connector' for Java, 'client', 'server' for JavaScript).
  * @returns {string[]} Array of dependency strings.
  * @throws {Error} When the specified language is not supported.
  * @throws {Error} When the specified framework is not supported for the given language.
+ * @throws {Error} When the specified role is not supported for the given language or framework.
  */
 function resolveDependencies(language, framework, role) {
   const config = dependenciesConfig[language];
@@ -99,9 +107,14 @@ function resolveDependencies(language, framework, role) {
     throw unsupportedLanguage(language, supportedLanguages);
   }
   
-  // Handle flat structure (python, javascript, dart)
+  // Handle flat structure (python, dart)
   if (config.dependencies) {
     return config.dependencies;
+  }
+
+  // Handle roles without a framework (javascript). Without a role, the dependencies are those of a client.
+  if (config.client) {
+    return resolveFrameworkDependencies(config, role || 'client');
   }
   
   // Handle nested structure (java with quarkus framework and roles)
@@ -120,9 +133,12 @@ function resolveDependencies(language, framework, role) {
  * @param {Object} props - Component props.
  * @param {Language} props.language - The programming language for which to render dependency statements.
  * @param {string} [props.framework=''] - The framework (e.g., 'quarkus' for Java).
- * @param {string} [props.role=''] - The role (e.g., 'client', 'connector' for Java).
+ * @param {string} [props.role=''] - The role (e.g., 'client', 'connector' for Java, 'client', 'server' for JavaScript). Without a role, JavaScript gets the dependencies of a client.
  * @param {string[]} [props.additionalDependencies=[]] - Optional additional dependencies to include.
  * @returns {JSX.Element} A Text component that contains list of import/require statements.
+ * @throws {Error} When the specified language is not supported.
+ * @throws {Error} When the specified framework is not supported for the given language.
+ * @throws {Error} When the specified role is not supported for the given language or framework.
  * 
  * @example
  * import { DependencyProvider } from "@asyncapi/generator-components";

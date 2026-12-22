@@ -3,7 +3,7 @@ import { Text, File } from '@asyncapi/generator-react-sdk';
 
 export default function AppProperties({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'java');
   const serverHost = getServerHost(server);
   const serverProtocol = getServerProtocol(server);
  

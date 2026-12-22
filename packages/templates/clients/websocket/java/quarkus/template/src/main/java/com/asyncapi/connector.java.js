@@ -5,7 +5,7 @@ import ClientConnector from '../../../../../../components/ClientConnector.js';
 
 export default async function ({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
-  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
+  const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName, 'java');
   const queryParams = getQueryParams(asyncapi.channels());
   const clientConnectorName = `${clientName}Connector.java`;
   const pathName = getServerPathname(server);

@@ -22,7 +22,7 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   // Serialize the defaults as [name, value] entries, not an object literal:
   // names and defaults come from the AsyncAPI document, and an object literal
   // would silently drop a parameter named `__proto__` (it sets the prototype
-  // instead of creating an own property). Object.fromEntries in the generated
+  // instead of creating an own property). globalThis.Object.fromEntries in the generated
   // client restores every entry as data.
   const defaultQueryParamEntries = queryParamsArray.filter(([, defaultValue]) => defaultValue !== undefined);
   const defaultQueryParamEntriesLiteral = JSON.stringify(defaultQueryParamEntries);
@@ -53,7 +53,7 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   const urlAssignment = hasQueryParams
     ? `const requestedUrl = typeof url === 'string' ? url.replace(/[\\t\\n\\r]/g, '').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '') : '';
   const baseUrl = requestedUrl || ${serverUrlLiteral}.replace(/[\\t\\n\\r]/g, '').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '');
-  const callerQueryParamEntries = Object.entries(queryParams ?? {});
+  const callerQueryParamEntries = globalThis.Object.entries(queryParams ?? {});
   const fragmentIndex = baseUrl.indexOf('#');
   const urlWithoutFragment = fragmentIndex === -1 ? baseUrl : baseUrl.slice(0, fragmentIndex);
   const fragment = fragmentIndex === -1 ? '' : baseUrl.slice(fragmentIndex);
@@ -69,8 +69,9 @@ export function Constructor({ serverUrl, sendOperations, query }) {
   // whitespace and tab/newline characters are removed up front, so an
   // endpoint that only matches after normalization does not gain a
   // literal space in its path when parameters are appended. The
-  // platform parsers are qualified via globalThis so a generated
-  // client class named URL cannot shadow them.
+  // platform parsers and Object/Set helpers are qualified via
+  // globalThis so a generated client class named URL, Object or
+  // Set cannot shadow them.
   const normalizeEndpoint = (endpoint) => {
     try {
       const parsed = new globalThis.URL(endpoint);
@@ -82,16 +83,16 @@ export function Constructor({ serverUrl, sendOperations, query }) {
     }
   };
   const defaultQueryParamEntries = normalizeEndpoint(urlWithoutQuery) === normalizeEndpoint(${defaultEndpointLiteral}) ? ${defaultQueryParamEntriesLiteral} : [];
-  const appendedQueryParamKeys = new Set([...defaultQueryParamEntries, ...callerQueryParamEntries].map(([name]) => name));
+  const appendedQueryParamKeys = new globalThis.Set([...defaultQueryParamEntries, ...callerQueryParamEntries].map(([name]) => name));
   // The leading '&' keeps URLSearchParams from stripping a '?' that is part
   // of the first parameter name (e.g. '?mode' in 'ws??mode=manual'), and the
   // removal pass decodes names with the same forgiving form decoder, so an
   // invalid sequence like '%FF' matches U+FFFD in both passes.
   const existingAppendedEntries = [...new globalThis.URLSearchParams('&' + existingQueryPairs.join('&')).entries()]
     .filter(([name]) => appendedQueryParamKeys.has(name));
-  const mergedQueryParams = Object.fromEntries([...defaultQueryParamEntries, ...existingAppendedEntries, ...callerQueryParamEntries]);
+  const mergedQueryParams = globalThis.Object.fromEntries([...defaultQueryParamEntries, ...existingAppendedEntries, ...callerQueryParamEntries]);
   const queryString = new globalThis.URLSearchParams(
-    Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
+    globalThis.Object.entries(mergedQueryParams).filter(([, value]) => value !== undefined && value !== null)
   ).toString();
   const keptQueryPairs = existingQueryPairs.filter((pair) => {
     const name = [...new globalThis.URLSearchParams('&' + pair.split('=')[0]).keys()][0] ?? '';

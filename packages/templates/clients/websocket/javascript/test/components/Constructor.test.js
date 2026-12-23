@@ -181,6 +181,22 @@ describe('Constructor component', () => {
       .toBe('WSS://EXAMPLE.COM/ws?heartbeat=false');
   });
 
+  it('initializes when the generated client class is named Object or Set', async () => {
+    const query = heartbeatQuery;
+    const result = await renderConstructor(query);
+
+    // customClientName: Object / Set must not shadow the platform helpers
+    // used for query merging inside the generated constructor. The caller
+    // value exercises every Object.entries / Object.fromEntries reference.
+    for (const className of ['Object', 'Set']) {
+      expect(instantiateNamed(result, className).url).toBe(defaultUrlWithHeartbeat);
+      expect(instantiateNamed(result, className, undefined, true, { heartbeat: 'caller' }).url)
+        .toBe('wss://example.com/ws?heartbeat=caller');
+      expect(instantiateNamed(result, className, 'wss://example.com/ws?heartbeat=url&tag=a').url)
+        .toBe('wss://example.com/ws?tag=a&heartbeat=url');
+    }
+  });
+
   it('removes parser-ignored boundary whitespace before appending defaults', async () => {
     const query = heartbeatQuery;
     const result = await renderConstructor(query);

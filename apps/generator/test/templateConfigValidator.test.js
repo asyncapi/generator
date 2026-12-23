@@ -409,7 +409,20 @@ describe('Template Configuration Validator', () => {
       };
 
       expect(() => validateTemplateConfig(withNull, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: null');
-      expect(() => validateTemplateConfig(withArray, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: ');
+      expect(() => validateTemplateConfig(withArray, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: []');
+    });
+
+    it('should safely format non-primitive arrays in conditionalGeneration validation errors', () => {
+      const withBadArray = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'test.js': { subject: 'info.title', validation: [{ toString: null }] }
+        }
+      };
+
+      expect(() => validateTemplateConfig(withBadArray, {}, asyncapiDocument)).toThrow(
+        'Invalid \'validation\' object for test.js: [{"toString":null}]'
+      );
     });
 
     it('should throw descriptive error when conditionalGeneration is an array', () => {
@@ -442,10 +455,19 @@ describe('Template Configuration Validator', () => {
           'foo.js': []
         }
       };
+      const withBadArrayEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': [{ toString: null }]
+        }
+      };
 
       expect(() => validateTemplateConfig(withNullEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: null');
       expect(() => validateTemplateConfig(withPrimitiveEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: invalid');
-      expect(() => validateTemplateConfig(withArrayEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: ');
+      expect(() => validateTemplateConfig(withArrayEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: []');
+      expect(() => validateTemplateConfig(withBadArrayEntry, {}, asyncapiDocument)).toThrow(
+        'Invalid \'conditionalGeneration\' entry for foo.js: [{"toString":null}]'
+      );
     });
 
     it('should not throw TypeError or suggest a falsy parameter to itself', () => {

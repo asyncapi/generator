@@ -206,7 +206,7 @@ function validateConditionalGenerationEntry(fileName, def) {
   if (subject && parameter)
     throw new Error(`Both 'subject' and 'parameter' cannot be defined for ${fileName}`);
   if (!isPlainObject(validation))
-    throw new Error(`Invalid 'validation' object for ${fileName}: ${validation}`);
+    throw new Error(logMessage.invalidConditionalGenerationValidation(fileName, validation));
   def.validate = ajv.compile(validation);
 }
 

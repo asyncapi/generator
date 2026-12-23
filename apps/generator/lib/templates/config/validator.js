@@ -75,7 +75,7 @@ function isTemplateCompatible(generator, apiVersion) {
  */
 function isRequiredParamProvided(configParams, templateParams) {
   const missingParams = Object.keys(configParams || {})
-    .filter(key => configParams[key]?.required && (templateParams || {})[key] === undefined);
+    .filter(key => configParams[key]?.required && templateParams?.[key] === undefined);
 
   if (missingParams.length) {
     throw new Error(`This template requires the following missing params: ${missingParams}.`);
@@ -179,6 +179,37 @@ function validateConditionalFiles(conditionalFiles) {
 }
 
 /**
+ * Checks whether a value is a non-null, non-array object.
+ * @private
+ * @param {*} value Value to check.
+ * @return {Boolean}
+ */
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Validates a single conditionalGeneration entry.
+ * @private
+ * @param {String} fileName Target filename key.
+ * @param {Object} def Condition definition.
+ */
+function validateConditionalGenerationEntry(fileName, def) {
+  if (!isPlainObject(def))
+    throw new Error(`Invalid 'conditionalGeneration' entry for ${fileName}: ${def}`);
+  const { subject, parameter, validation } = def;
+  if (subject && typeof subject !== 'string')
+    throw new Error(`Invalid 'subject' for ${fileName}: ${subject}`);
+  if (parameter && typeof parameter !== 'string')
+    throw new Error(`Invalid 'parameter' for ${fileName}: ${parameter}`);
+  if (subject && parameter)
+    throw new Error(`Both 'subject' and 'parameter' cannot be defined for ${fileName}`);
+  if (!isPlainObject(validation))
+    throw new Error(`Invalid 'validation' object for ${fileName}: ${validation}`);
+  def.validate = ajv.compile(validation);
+}
+
+/**
  * Validates conditionalGeneration settings in the template config.
  * @private
  * @param {Object} conditionalGeneration - The conditions specified in the template config.
@@ -187,19 +218,8 @@ function validateConditionalGeneration(conditionalGeneration) {
   if (!conditionalGeneration || typeof conditionalGeneration !== 'object') return;
   if (Array.isArray(conditionalGeneration))
     throw new Error('Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions');
-  
+
   for (const [fileName, def] of Object.entries(conditionalGeneration)) {
-    if (!def || typeof def !== 'object' || Array.isArray(def))
-      throw new Error(`Invalid 'conditionalGeneration' entry for ${fileName}: ${def}`);
-    const { subject, parameter, validation } = def;
-    if (subject && typeof subject !== 'string')
-      throw new Error(`Invalid 'subject' for ${fileName}: ${subject}`);
-    if (parameter && typeof parameter !== 'string')
-      throw new Error(`Invalid 'parameter' for ${fileName}: ${parameter}`);
-    if (subject && parameter)
-      throw new Error(`Both 'subject' and 'parameter' cannot be defined for ${fileName}`);
-    if (!validation || typeof validation !== 'object' || Array.isArray(validation))
-      throw new Error(`Invalid 'validation' object for ${fileName}: ${validation}`);
-    def.validate = ajv.compile(validation);
+    validateConditionalGenerationEntry(fileName, def);
   }
 }

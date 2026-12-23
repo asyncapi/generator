@@ -48,7 +48,7 @@ const { parseMessage, routeMessage } = require('../lib/messageRouter');`}
         <Text>
           {`
 /**
- * Passes a received message to the handler of the one operation it belongs to.
+ * Passes a received message to the handler of the one operation it belongs to. The handler logs the message.
  * A message that matches no operation of the channel, or more than one, reaches no handler: the client gets an error message instead.
  *
  * @param {object} ws WebSocket connection.
@@ -63,7 +63,7 @@ const dispatchMessage = async (ws, service, operationIds, options) => {
     const { operationId, matches } = routeMessage(options.message, schemas, operationIds);
     if (operationId === undefined) {
       const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
-      console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called.\`);
+      console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called:\`, util.inspect(options.message, { depth: null, colors: true }));
       ws.send(JSON.stringify({ error: \`The message matches \${reason} of this channel.\` }));
       return;
     }

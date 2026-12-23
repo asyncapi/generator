@@ -25,7 +25,8 @@ exports[`MessageHandlers component renders one message handler for every receive
  * @param {number} [options.message.stop.trailingOffset=0.5] - Distance between the trigger price and the market price, in percent.
  */
 service.placeOrder = async (ws, { message, path, query, params }) => {
-  ws.send('Message from placeOrder: Implement here your business logic that reacts on messages sent from a client.');
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'placeOrder received:', util.inspect(message, { depth: null, colors: true }));
 };
 
 /**
@@ -38,7 +39,8 @@ service.placeOrder = async (ws, { message, path, query, params }) => {
  * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
  */
 service.cancelOrder = async (ws, { message, path, query, params }) => {
-  ws.send('Message from cancelOrder: Implement here your business logic that reacts on messages sent from a client.');
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'cancelOrder received:', util.inspect(message, { depth: null, colors: true }));
 };
 
 /**
@@ -53,7 +55,8 @@ service.cancelOrder = async (ws, { message, path, query, params }) => {
  * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
  */
 service.receivePing = async (ws, { message, path, query, params }) => {
-  ws.send('Message from receivePing: Implement here your business logic that reacts on messages sent from a client.');
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'receivePing received:', util.inspect(message, { depth: null, colors: true }));
 };
 "
 `;
@@ -71,7 +74,8 @@ exports[`MessageHandlers component writes an operation id that is not a valid id
  * @param {string|null} options.message.amount - Amount to set, as a decimal string, or null for the amount the account started with.
  */
 service['reset-funds'] = async (ws, { message, path, query, params }) => {
-  ws.send('Message from reset-funds: Implement here your business logic that reacts on messages sent from a client.');
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'reset-funds received:', util.inspect(message, { depth: null, colors: true }));
 };
 "
 `;

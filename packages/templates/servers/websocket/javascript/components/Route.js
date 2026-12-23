@@ -33,8 +33,8 @@ export function Route({ pathname, address, fileName, sendOperations, receiveOper
   ws.on('message', async (data, isBinary) => {
     // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
     const msg = isBinary ? data : parseMessage(data.toString());
-    console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
     // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
     await dispatchMessage(ws, ${service}, [${receiveOperationIds}], { message: msg, path, query, params });
   });`
     : '';

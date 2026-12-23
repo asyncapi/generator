@@ -29,9 +29,12 @@ export default function ({ asyncapi, params }) {
   return channels.map((channel) => {
     const operations = channel.operations();
     const sendOperations = operations.filterBySend();
+    const receiveOperations = operations.filterByReceive();
 
     return (
       <File name={`${getChannelFileName(channel)}.js`}>
+        {/* The handlers of received messages log with util. */}
+        {receiveOperations.length > 0 && <Text>{'const util = require(\'util\');'}</Text>}
         {sendOperations.length > 0 && (
           <Text>
             {`const { compileOperationSchemas } = require('../../lib/schemas');
@@ -41,7 +44,7 @@ const sendOperations = require('../../lib/sendOperations');
         )}
         <Text>{'const service = module.exports = {};'}</Text>
         <ConnectHandlers operations={sendOperations} />
-        <MessageHandlers operations={operations.filterByReceive()} />
+        <MessageHandlers operations={receiveOperations} />
       </File>
     );
   });

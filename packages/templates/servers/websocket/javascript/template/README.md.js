@@ -38,17 +38,17 @@ With the server running, in a second terminal:
 npm run example
 \`\`\`
 
-\`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server answers. Press Ctrl+C to quit.
+\`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server sends. Press Ctrl+C to quit.
 
 To connect to another channel, pass its path, with or without the leading slash: \`npm run example -- <channel>\`.
 
 ## Add your logic
 
-The handlers are in \`src/api/services/\`, one file per channel: replace what they send with your own code.
+The handlers are in \`src/api/services/\`, one file per channel: add your own code to them.
 
 A handler that runs when a client connects sends the example message that the AsyncAPI document has for its operation, with the function of the operation in \`src/lib/sendOperations.js\`. The function checks the message against the schemas of the operation and sends it only when one of them accepts it; a message that none accepts throws an error. An operation without an example in the document sends nothing until you add a message.
 
-A handler of a received message answers with a placeholder message that starts with its name.
+A handler of a received message logs the message with the name of its operation and sends nothing: replace the log with your own code. To answer a client, send a message from the handler as the handlers that run on connect do.
 
 A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
 

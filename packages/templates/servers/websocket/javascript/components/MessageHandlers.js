@@ -42,6 +42,8 @@ function getMessageJSDocParams(operation) {
  * Renders one message handler for every receive operation of a channel.
  * The generated server calls a handler only for the messages of its operation: `src/api/routes.js` finds the operation a message belongs to.
  * Each handler is named by the operation's `id()`, the name `src/api/routes.js` calls it by.
+ * A handler logs the message it gets and sends nothing: what a server answers to a message is business logic, which the user adds.
+ * The log needs `util`, which the service file requires.
  *
  * @param {object} props - Component props.
  * @param {object[]} props.operations - The receive operations of the channel, in document order.
@@ -50,7 +52,6 @@ function getMessageJSDocParams(operation) {
 export function MessageHandlers({ operations }) {
   return operations.map((operation) => {
     const messageDocs = getMessageJSDocParams(operation).map((line) => `\n${line}`).join('');
-    const message = `Message from ${operation.id()}: Implement here your business logic that reacts on messages sent from a client.`;
 
     return (
       <Text>
@@ -64,7 +65,8 @@ export function MessageHandlers({ operations }) {
  * @param {object} options.params The values of the parameters in the path of the channel, by name.${messageDocs}
  */
 service${toJSPropertyAccess(operation.id())} = async (ws, { message, path, query, params }) => {
-  ws.send(${toJSStringLiteral(message)});
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), ${toJSStringLiteral(`${operation.id()} received:`)}, util.inspect(message, { depth: null, colors: true }));
 };`}
       </Text>
     );

@@ -8,10 +8,20 @@ import { unsupportedLanguage } from '../../utils/ErrorHandling';
 
 const methodConfig = {
   python: {
+    connect: 'connect()',
+    connectDocs: 'Establishes a WebSocket connection.',
     msgHandler: 'register_message_handler(handler_function)',
     errHandler: 'register_error_handler(handler_function)',
   },
   javascript: {
+    connect: 'connect(channel, parameters)',
+    connectDocs: `Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+A client has one connection: close it before you connect to another channel.`,
     msgHandler: 'registerMessageHandler(handlerFunction)',
     errHandler: 'registerErrorHandler(handlerFunction)',
   },
@@ -45,14 +55,14 @@ export function CoreMethods({ language }) {
     throw unsupportedLanguage(language, supportedLanguages);
   }
 
-  const { msgHandler, errHandler } = config;
+  const { connect, connectDocs, msgHandler, errHandler } = config;
 
   return (
     <Text newLines={2}>
       {`## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`${connect}\`
+${connectDocs}
 
 ### \`${msgHandler}\`
 Registers a callback for incoming messages.

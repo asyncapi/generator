@@ -48,8 +48,14 @@ main();
 
 ## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.
@@ -223,6 +229,7 @@ class HoppscotchClient {
   /*
     * Constructor to initialize the WebSocket client
     * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
     * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
     *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
     *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -230,6 +237,9 @@ class HoppscotchClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
+    this.channelAddresses = new Map([
+      ['echo', '/'],
+    ]); // The address of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
     this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
@@ -240,18 +250,67 @@ class HoppscotchClient {
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
-  // Method to establish a WebSocket connection
-  connect() {
+  /**
+   * Gets the URL of a channel: the URL of the client, then the address of the channel.
+   * A channel at / has the URL of the client itself.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {string} The URL to connect to.
+   * @throws {Error} If the client has no such channel, or a parameter in the address has no value.
+   */
+  getChannelUrl(channel, parameters = {}) {
+      if (channel === undefined) {
+          return this.url;
+      }
+      const address = this.channelAddresses.get(channel);
+      if (address === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+      }
+      // A value is percent-encoded, so a character such as / or ? stays part of the value.
+      const path = address.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+          if (parameters[name] === undefined) {
+              throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
+          }
+          return encodeURIComponent(parameters[name]);
+      });
+      return path === '/' ? this.url : \`\${this.url.replace(/\\\\/+$/, '')}\${path}\`;
+  }
+
+  /**
+   * Method to establish a WebSocket connection.
+   * connect() connects to the URL of the client. connect(channel, parameters) connects to the address of a channel:
+   * connect('rooms', { roomId: 'lobby' }) connects to /rooms/lobby when the channel rooms is at /rooms/{roomId}.
+   * A client has one connection: close it before you connect to another channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {Promise<void>} Resolves when the connection is open. Rejects when the connection can't be opened,
+   *   the client has no such channel, a parameter has no value, or the client is connected to another URL.
+   */
+  connect(channel, parameters = {}) {
+      let url;
+      try {
+          url = this.getChannelUrl(channel, parameters);
+      } catch (error) {
+          return Promise.reject(error);
+      }
       if (this.websocket) {
-          if (this.websocket.readyState === WebSocket.OPEN) {
+          const isOpen = this.websocket.readyState === WebSocket.OPEN;
+          const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
+          if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+              return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+          }
+          if (isOpen) {
               return Promise.resolve();
           }
-          if (this.websocket.readyState === WebSocket.CONNECTING) {
+          if (isConnecting) {
               return this._connectionPromise;
           }
       }
+      this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
-          const socket = this.websocket = new WebSocket(this.url);
+          const socket = this.websocket = new WebSocket(url);
           const onCloseBeforeOpen = () => {
               socket.removeListener('open', onOpen);
               reject(new Error('WebSocket connection closed before it opened.'));
@@ -748,8 +807,14 @@ main();
 
 ## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.
@@ -923,6 +988,7 @@ class HoppscotchEchoWebSocketClient {
   /*
     * Constructor to initialize the WebSocket client
     * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
     * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
     *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
     *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -930,6 +996,9 @@ class HoppscotchEchoWebSocketClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
+    this.channelAddresses = new Map([
+      ['echo', '/'],
+    ]); // The address of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
     this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
@@ -940,18 +1009,67 @@ class HoppscotchEchoWebSocketClient {
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
-  // Method to establish a WebSocket connection
-  connect() {
+  /**
+   * Gets the URL of a channel: the URL of the client, then the address of the channel.
+   * A channel at / has the URL of the client itself.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {string} The URL to connect to.
+   * @throws {Error} If the client has no such channel, or a parameter in the address has no value.
+   */
+  getChannelUrl(channel, parameters = {}) {
+      if (channel === undefined) {
+          return this.url;
+      }
+      const address = this.channelAddresses.get(channel);
+      if (address === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+      }
+      // A value is percent-encoded, so a character such as / or ? stays part of the value.
+      const path = address.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+          if (parameters[name] === undefined) {
+              throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
+          }
+          return encodeURIComponent(parameters[name]);
+      });
+      return path === '/' ? this.url : \`\${this.url.replace(/\\\\/+$/, '')}\${path}\`;
+  }
+
+  /**
+   * Method to establish a WebSocket connection.
+   * connect() connects to the URL of the client. connect(channel, parameters) connects to the address of a channel:
+   * connect('rooms', { roomId: 'lobby' }) connects to /rooms/lobby when the channel rooms is at /rooms/{roomId}.
+   * A client has one connection: close it before you connect to another channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {Promise<void>} Resolves when the connection is open. Rejects when the connection can't be opened,
+   *   the client has no such channel, a parameter has no value, or the client is connected to another URL.
+   */
+  connect(channel, parameters = {}) {
+      let url;
+      try {
+          url = this.getChannelUrl(channel, parameters);
+      } catch (error) {
+          return Promise.reject(error);
+      }
       if (this.websocket) {
-          if (this.websocket.readyState === WebSocket.OPEN) {
+          const isOpen = this.websocket.readyState === WebSocket.OPEN;
+          const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
+          if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+              return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+          }
+          if (isOpen) {
               return Promise.resolve();
           }
-          if (this.websocket.readyState === WebSocket.CONNECTING) {
+          if (isConnecting) {
               return this._connectionPromise;
           }
       }
+      this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
-          const socket = this.websocket = new WebSocket(this.url);
+          const socket = this.websocket = new WebSocket(url);
           const onCloseBeforeOpen = () => {
               socket.removeListener('open', onOpen);
               reject(new Error('WebSocket connection closed before it opened.'));
@@ -1447,8 +1565,14 @@ main();
 
 ## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.
@@ -1572,6 +1696,7 @@ class PostmanEchoWebSocketClientClient {
   /*
     * Constructor to initialize the WebSocket client
     * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
     * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
     *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
     *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -1579,6 +1704,9 @@ class PostmanEchoWebSocketClientClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://ws.postman-echo.com/raw\\";
+    this.channelAddresses = new Map([
+      ['echo', '/'],
+    ]); // The address of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
     this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
@@ -1589,18 +1717,67 @@ class PostmanEchoWebSocketClientClient {
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
-  // Method to establish a WebSocket connection
-  connect() {
+  /**
+   * Gets the URL of a channel: the URL of the client, then the address of the channel.
+   * A channel at / has the URL of the client itself.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {string} The URL to connect to.
+   * @throws {Error} If the client has no such channel, or a parameter in the address has no value.
+   */
+  getChannelUrl(channel, parameters = {}) {
+      if (channel === undefined) {
+          return this.url;
+      }
+      const address = this.channelAddresses.get(channel);
+      if (address === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+      }
+      // A value is percent-encoded, so a character such as / or ? stays part of the value.
+      const path = address.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+          if (parameters[name] === undefined) {
+              throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
+          }
+          return encodeURIComponent(parameters[name]);
+      });
+      return path === '/' ? this.url : \`\${this.url.replace(/\\\\/+$/, '')}\${path}\`;
+  }
+
+  /**
+   * Method to establish a WebSocket connection.
+   * connect() connects to the URL of the client. connect(channel, parameters) connects to the address of a channel:
+   * connect('rooms', { roomId: 'lobby' }) connects to /rooms/lobby when the channel rooms is at /rooms/{roomId}.
+   * A client has one connection: close it before you connect to another channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {Promise<void>} Resolves when the connection is open. Rejects when the connection can't be opened,
+   *   the client has no such channel, a parameter has no value, or the client is connected to another URL.
+   */
+  connect(channel, parameters = {}) {
+      let url;
+      try {
+          url = this.getChannelUrl(channel, parameters);
+      } catch (error) {
+          return Promise.reject(error);
+      }
       if (this.websocket) {
-          if (this.websocket.readyState === WebSocket.OPEN) {
+          const isOpen = this.websocket.readyState === WebSocket.OPEN;
+          const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
+          if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+              return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+          }
+          if (isOpen) {
               return Promise.resolve();
           }
-          if (this.websocket.readyState === WebSocket.CONNECTING) {
+          if (isConnecting) {
               return this._connectionPromise;
           }
       }
+      this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
-          const socket = this.websocket = new WebSocket(this.url);
+          const socket = this.websocket = new WebSocket(url);
           const onCloseBeforeOpen = () => {
               socket.removeListener('open', onOpen);
               reject(new Error('WebSocket connection closed before it opened.'));

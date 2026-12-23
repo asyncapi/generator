@@ -7,6 +7,11 @@ describe('CoreMethods component', () => {
     expect(result.trim()).toMatchSnapshot();
   });
 
+  test('documents the channel and parameters of connect for javascript only', () => {
+    expect(render(<CoreMethods language="javascript" />)).toContain('### `connect(channel, parameters)`');
+    expect(render(<CoreMethods language="python" />)).toContain('### `connect()`');
+  });
+
   test('renders core methods for python', () => {
     const result = render(<CoreMethods language="python" />);
     expect(result.trim()).toMatchSnapshot();

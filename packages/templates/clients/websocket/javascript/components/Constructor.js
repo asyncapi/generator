@@ -1,10 +1,25 @@
 import { Text } from '@asyncapi/generator-react-sdk';
+import { toJSStringLiteral } from '@asyncapi/generator-helpers';
 
-export function Constructor({ serverUrl }) {
+/**
+ * Renders the constructor of the client. It sets the URL of the server and the address of every channel of the server,
+ * which `connect(channel, parameters)` of the client adds to the URL.
+ *
+ * @param {object} props - Component props.
+ * @param {string} props.serverUrl - The URL of the server, which the client connects to by default.
+ * @param {object[]} [props.channels] - The AsyncAPI channels of the server that have an address.
+ * @returns {JSX.Element} A `Text` component with the constructor.
+ */
+export function Constructor({ serverUrl, channels = [] }) {
   // Why: server-variable defaults are user-controlled and may contain quotes,
   // backslashes or line breaks. Serialize the URL as a JS string literal so the
   // generated client stays syntactically valid and cannot be injected into.
   const serverUrlLiteral = JSON.stringify(String(serverUrl));
+  // The names and the addresses of the channels come from the document too, so they are written as string literals.
+  const channelAddresses = channels
+    .map((channel) => `\n    [${toJSStringLiteral(channel.id())}, ${toJSStringLiteral(channel.address())}],`)
+    .join('');
+  const channelAddressesMap = channels.length > 0 ? `new Map([${channelAddresses}\n  ])` : 'new Map()';
 
   return (
     <Text indent={2}>
@@ -12,6 +27,7 @@ export function Constructor({ serverUrl }) {
         `/*
   * Constructor to initialize the WebSocket client
   * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+  *   connect(channel, parameters) adds the address of the channel to this URL.
   * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
   *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
   *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -19,6 +35,7 @@ export function Constructor({ serverUrl }) {
 */
 constructor(url, throwSendErrors = true) {
   this.url = url || ${serverUrlLiteral};
+  this.channelAddresses = ${channelAddressesMap}; // The address of each channel of the server, by channel name
   this.websocket = null;
   this.messageHandlers = [];
   this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id

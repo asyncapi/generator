@@ -12,9 +12,22 @@ import { OpenConnection, Close, SendInvocations } from '@asyncapi/generator-comp
  * @param {string} props.instanceName - Variable name used for the client instance.
  * @param {Array<object>} props.sendOps - Send operations used to conditionally emit outgoing-message logic.
  * @param {Array<object>} [props.receiveOps] - Receive operations used to generate per-operation handler registrations.
+ * @param {object} [props.channel] - The AsyncAPI channel that the example connects to. For a channel at `/`, or without a channel,
+ * the example connects to the URL of the client.
  * @returns {JSX.Element} A `Text` component containing the rendered `main()` source.
  */
-export function Main({ clientName, instanceName, sendOps, receiveOps }) {
+export function Main({ clientName, instanceName, sendOps, receiveOps, channel }) {
+  // A channel at / has the URL of the client itself, so connect() needs no channel for it.
+  const connectsToChannel = Boolean(channel) && channel.address() !== '/';
+  // A value the example can connect with for each parameter in the address of the channel:
+  // the default of the parameter, else its first example, else its first allowed value, else its own name.
+  const parameters = connectsToChannel
+    ? Object.fromEntries(channel.parameters().all().map((parameter) => {
+      // Why: the Parser gives the `default`, `examples` and `enum` of an AsyncAPI 3 Parameter Object through `schema()`.
+      const schema = parameter.schema();
+      return [parameter.id(), schema.default() ?? schema.examples()?.[0] ?? schema.enum()?.[0] ?? parameter.id()];
+    }))
+    : undefined;
   const hasSend = Array.isArray(sendOps) && sendOps.length > 0;
   const hasReceive = Array.isArray(receiveOps) && receiveOps.length > 0;
   // The names are the ones that RegisterReceiveOperations gives the methods and Handlers gives the functions.
@@ -37,7 +50,12 @@ export function Main({ clientName, instanceName, sendOps, receiveOps }) {
         <Text indent={2} newLines={2}>{`${instanceName}.registerOutgoingProcessor(outgoingProcessor);`}</Text>
       )}
       <Text indent={2}>{'try {'}</Text>
-      <OpenConnection language="javascript" instanceName={instanceName} />
+      <OpenConnection
+        language="javascript"
+        instanceName={instanceName}
+        channel={connectsToChannel ? channel.id() : undefined}
+        parameters={parameters}
+      />
       {hasSend && (
         <SendInvocations language="javascript" instanceName={instanceName} sendOps={sendOps} />
       )}

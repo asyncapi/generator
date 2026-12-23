@@ -1,0 +1,28 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`Testing of Constructor component renders the address of every channel of the server, by channel name 1`] = `
+"/*
+    * Constructor to initialize the WebSocket client
+    * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
+    * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
+    *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
+    *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
+    *   high-throughput producer loop going.
+  */
+  constructor(url, throwSendErrors = true) {
+    this.url = url || \\"wss://test.example.com/ws\\";
+    this.channelAddresses = new Map([
+      ['testChannel', '/test'],
+      ['tickerChannel', '/ticker/{symbol}'],
+    ]); // The address of each channel of the server, by channel name
+    this.websocket = null;
+    this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
+    this.errorHandlers = [];
+    this.outgoingProcessors = [];
+    this.compiledSchemas = {};
+    this.schemasCompiled = false;
+    this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
+  }"
+`;

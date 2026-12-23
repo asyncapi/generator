@@ -85,6 +85,13 @@ channels:
               description: Discriminator for routing
             data:
               type: string
+  tickerChannel:
+    address: /ticker/{symbol}
+    description: Test channel with a parameter in its address
+    parameters:
+      symbol:
+        description: The symbol to get the ticker of.
+        default: btcusd
 
 operations:
   sendMessage:

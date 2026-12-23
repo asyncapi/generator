@@ -20,6 +20,10 @@ The module reads the AsyncAPI file that the `createAsyncapiFile` hook of `@async
 * [Connect](#Connect) ⇒ `JSX.Element`<br/>
   
   Renders a WebSocket connection method for the specified programming language.
+For JavaScript, `connect(channel, parameters)` can connect to one channel: it adds the address of the channel,
+which it reads from the `channelAddresses` map of the client class, to the URL of the client. The component also renders
+`getChannelUrl(channel, parameters)`, which builds that URL. Without arguments, `connect()` connects to the URL of the client,
+also in a client class that has no `channelAddresses` map.
 
 * [DependencyProvider](#DependencyProvider) ⇒ `JSX.Element`<br/>
   
@@ -289,6 +293,10 @@ export default function ({ originalAsyncAPI, params }) {
 <a name="Connect"></a>
 ### Connect()
 Renders a WebSocket connection method for the specified programming language.
+For JavaScript, &#x60;connect(channel, parameters)&#x60; can connect to one channel: it adds the address of the channel,
+which it reads from the &#x60;channelAddresses&#x60; map of the client class, to the URL of the client. The component also renders
+&#x60;getChannelUrl(channel, parameters)&#x60;, which builds that URL. Without arguments, &#x60;connect()&#x60; connects to the URL of the client,
+also in a client class that has no &#x60;channelAddresses&#x60; map.
 
 
 **Parameters**
@@ -510,6 +518,8 @@ script in the chosen language. Sibling of &#x60;Close&#x60; and
 | props | `Object` | Component props. |
 | props.language | `Language` | Target programming language. |
 | props.instanceName | `string` | The client instance variable name (e.g. &#x60;echoClient&#x60;, &#x60;echo_client&#x60;). |
+| props.channel | `string` | JavaScript only: the name of the channel to connect to. With it the line is &#x60;connect(&#x27;&lt;channel&gt;&#x27;)&#x60;; without it the line is &#x60;connect()&#x60;, which connects to the URL of the client. |
+| props.parameters | `Object.<string, string>` | JavaScript only: the value of each parameter in the address of the channel, by parameter name. They are written after the channel, as in &#x60;connect(&#x27;rooms&#x27;, { roomId: &#x27;lobby&#x27; })&#x60;. |
 
 
 

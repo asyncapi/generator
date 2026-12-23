@@ -12,6 +12,7 @@ exports[`MessageHandlers component renders one message handler for every receive
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
  * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
  * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
  * @param {string} options.message.symbol
  * @param {string} options.message.side

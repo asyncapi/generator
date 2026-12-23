@@ -280,8 +280,12 @@ components:
     newOrder:
       payload:
         type: object
-        required: [symbol, side, quantity]
+        discriminator: event
+        required: [event, symbol, side, quantity]
         properties:
+          event:
+            type: string
+            const: newOrder
           clientOrderId:
             type: string
             description: |
@@ -320,6 +324,7 @@ components:
       examples:
         - name: limitBuy
           payload:
+            event: newOrder
             clientOrderId: my-order-1
             symbol: btcusd
             side: buy
@@ -366,6 +371,7 @@ components:
     ping:
       payload:
         type: object
+        discriminator: event
         properties:
           event:
             type: string

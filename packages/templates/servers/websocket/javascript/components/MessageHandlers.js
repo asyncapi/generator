@@ -40,7 +40,7 @@ function getMessageJSDocParams(operation) {
 
 /**
  * Renders one message handler for every receive operation of a channel.
- * The generated server calls all of these handlers for each message a client sends on the channel.
+ * The generated server calls a handler only for the messages of its operation: `src/api/routes.js` finds the operation a message belongs to.
  * Each handler is named by the operation's `id()`, the name `src/api/routes.js` calls it by.
  *
  * @param {object} props - Component props.

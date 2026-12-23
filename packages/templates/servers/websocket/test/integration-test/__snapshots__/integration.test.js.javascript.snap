@@ -87,7 +87,7 @@ A handler gets a text message as its JSON value, so \`message.<property>\` reads
 
 A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
 
-A message doesn't say which operation it belongs to, so the server calls every receive handler of a channel for each message a client sends on it. On a channel with several receive operations you get one answer per handler, and each handler has to ignore the messages of the other operations.
+A message doesn't say which operation it belongs to, so the server finds it with \`src/lib/messageRouter.js\` and calls only the handler of that operation. A payload with a discriminator in the AsyncAPI document (\`discriminator: <property>\` and a \`const\` on that property) gets the messages that have that value. A message without one goes to the operation whose schema accepts it, when that is exactly one operation of the channel. A message that matches no operation, or more than one, and binary data reach no handler: the server logs it and answers with \`{\\"error\\": \\"...\\"}\`. Schemas that require nothing accept almost any message, so give the payloads of a channel with several receive operations a discriminator.
 "
 `;
 
@@ -250,11 +250,16 @@ channels:
       newOrder:
         payload:
           type: object
+          discriminator: event
           required:
+            - event
             - symbol
             - side
             - quantity
           properties:
+            event:
+              type: string
+              const: newOrder
             clientOrderId:
               type: string
               description: |
@@ -299,6 +304,7 @@ channels:
         examples:
           - name: limitBuy
             payload:
+              event: newOrder
               clientOrderId: my-order-1
               symbol: btcusd
               side: buy
@@ -350,6 +356,7 @@ channels:
       ping:
         payload:
           type: object
+          discriminator: event
           properties:
             event:
               type: string
@@ -616,11 +623,16 @@ components:
     newOrder:
       payload:
         type: object
+        discriminator: event
         required:
+          - event
           - symbol
           - side
           - quantity
         properties:
+          event:
+            type: string
+            const: newOrder
           clientOrderId:
             type: string
             description: |
@@ -665,6 +677,7 @@ components:
       examples:
         - name: limitBuy
           payload:
+            event: newOrder
             clientOrderId: my-order-1
             symbol: btcusd
             side: buy
@@ -716,6 +729,7 @@ components:
     ping:
       payload:
         type: object
+        discriminator: event
         properties:
           event:
             type: string
@@ -810,7 +824,7 @@ const channels = {
   '/v2/orders': {
     path: '/v2/orders',
     messages: [
-      '{\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
+      '{\\"event\\":\\"newOrder\\",\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
       '{\\"orderId\\":1029384756}', // cancelOrder
       '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
     ],
@@ -1046,6 +1060,108 @@ service.manageSubscription = async (ws, { message, path, query, params }) => {
 "
 `;
 
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'manageSubscription', discriminators: [null] },
+  { id: 'placeOrder', discriminators: [{ key: 'event', value: 'newOrder' }] },
+  { id: 'cancelOrder', discriminators: [null] },
+  { id: 'receivePing', discriminators: [{ key: 'event', value: 'ping' }] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  if (operation.discriminators.length === 0) {
+    return true;
+  }
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
+"
+`;
+
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: order-entry.js 1`] = `
 "const { compileOperationSchemas } = require('../../lib/schemas');
 const sendOperations = require('../../lib/sendOperations');
@@ -1072,6 +1188,7 @@ service.sendExecutionReport = async (ws) => {
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
  * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
  * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
  * @param {string} options.message.symbol
  * @param {string} options.message.side
@@ -1139,18 +1256,37 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
 
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: routes.js 1`] = `
 "const util = require('util');
+const { compileOperationSchemas } = require('../lib/schemas');
+const { parseMessage, routeMessage } = require('../lib/messageRouter');
 const services = {
   'system-status': require('./services/system-status'),
   'market-data': require('./services/market-data'),
   'order-entry': require('./services/order-entry'),
 };
 
-// A text message goes to the handlers as its JSON value, or as the text itself when it is not JSON.
-const parseText = (text) => {
+/**
+ * Passes a received message to the handler of the one operation it belongs to.
+ * A message that matches no operation of the channel, or more than one, reaches no handler: the client gets an error message instead.
+ *
+ * @param {object} ws WebSocket connection.
+ * @param {object} service The service of the channel, which has the handler of each operation by operation id.
+ * @param {string[]} operationIds The ids of the receive operations of the channel.
+ * @param {object} options What the handler gets: the message, the path, the query parameters and the values of the path parameters.
+ */
+const dispatchMessage = async (ws, service, operationIds, options) => {
+  // A handler that throws, or a message that can't be answered, doesn't stop the server.
   try {
-    return JSON.parse(text);
-  } catch {
-    return text;
+    const schemas = await compileOperationSchemas();
+    const { operationId, matches } = routeMessage(options.message, schemas, operationIds);
+    if (operationId === undefined) {
+      const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+      console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called.\`);
+      ws.send(JSON.stringify({ error: \`The message matches \${reason} of this channel.\` }));
+      return;
+    }
+    await service[operationId](ws, options);
+  } catch (err) {
+    console.error(err);
   }
 };
 
@@ -1165,17 +1301,11 @@ routes.set(\\"/v2/marketdata/{symbol}\\", async (ws, { path, query, params }) =>
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
-    const msg = isBinary ? data : parseText(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    for (const handler of [services['market-data'].manageSubscription]) {
-      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
-      try {
-        await handler(ws, { message: msg, path, query, params });
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    await dispatchMessage(ws, services['market-data'], ['manageSubscription'], { message: msg, path, query, params });
   });
 
   await services['market-data'].sendBookSnapshot(ws);
@@ -1186,18 +1316,11 @@ routes.set(\\"/v2/orders\\", async (ws, { path, query, params }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
-    const msg = isBinary ? data : parseText(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.
-    for (const handler of [services['order-entry'].placeOrder, services['order-entry'].cancelOrder, services['order-entry'].receivePing]) {
-      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
-      try {
-        await handler(ws, { message: msg, path, query, params });
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    await dispatchMessage(ws, services['order-entry'], ['placeOrder', 'cancelOrder', 'receivePing'], { message: msg, path, query, params });
   });
 
   await services['order-entry'].sendExecutionReport(ws);

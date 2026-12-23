@@ -32,7 +32,7 @@ exports[`ExampleExchange component renders the example of every receive operatio
 "  '/orders': {
     path: '/orders',
     messages: [
-      '{\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
+      '{\\"event\\":\\"newOrder\\",\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
       '{\\"orderId\\":1029384756}', // cancelOrder
       '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
     ],

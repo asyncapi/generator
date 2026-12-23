@@ -54,7 +54,7 @@ A handler gets a text message as its JSON value, so \`message.<property>\` reads
 
 A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
 
-A message doesn't say which operation it belongs to, so the server calls every receive handler of a channel for each message a client sends on it. On a channel with several receive operations you get one answer per handler, and each handler has to ignore the messages of the other operations.
+A message doesn't say which operation it belongs to, so the server finds it with \`src/lib/messageRouter.js\` and calls only the handler of that operation. A payload with a discriminator in the AsyncAPI document (\`discriminator: <property>\` and a \`const\` on that property) gets the messages that have that value. A message without one goes to the operation whose schema accepts it, when that is exactly one operation of the channel. A message that matches no operation, or more than one, and binary data reach no handler: the server logs it and answers with \`{"error": "..."}\`. Schemas that require nothing accept almost any message, so give the payloads of a channel with several receive operations a discriminator.
 `}
     </File>
   );

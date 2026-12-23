@@ -34,6 +34,28 @@ describe('Route component', () => {
     expect(renderRoute('orderEntry')).toMatchSnapshot();
   });
 
+  test('passes a message to the handler of its operation only, among the receive operations of the channel', () => {
+    const result = renderRoute('orderEntry');
+
+    expect(result).toContain('await dispatchMessage(ws, services[\'order-entry\'], [\'placeOrder\', \'cancelOrder\', \'receivePing\'], { message: msg, path, query, params });');
+    expect(result).not.toContain('for (const handler of');
+  });
+
+  test('routes the messages of a channel with one receive operation too, so that the operation gets only the messages its schema accepts', () => {
+    expect(renderRoute('marketData')).toContain('await dispatchMessage(ws, services[\'market-data\'], [\'manageSubscription\'], { message: msg, path, query, params });');
+  });
+
+  test('writes an operation id that is not a valid identifier as a string', () => {
+    expect(renderRoute('sandboxAccount')).toContain('await dispatchMessage(ws, services[\'sandbox-account\'], [\'reset-funds\'], { message: msg, path, query, params });');
+  });
+
+  test('renders no message listener for a channel that only sends', () => {
+    const result = renderRoute('systemStatus');
+
+    expect(result).not.toContain('ws.on(\'message\'');
+    expect(result).not.toContain('dispatchMessage');
+  });
+
   test('renders the route of a channel with several send operations and one receive operation', () => {
     expect(renderRoute('marketData')).toMatchSnapshot();
   });

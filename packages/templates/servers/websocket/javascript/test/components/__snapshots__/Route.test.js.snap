@@ -5,17 +5,11 @@ exports[`Route component calls a handler whose operation id is not a valid ident
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
-    const msg = isBinary ? data : parseText(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    for (const handler of [services['sandbox-account']['reset-funds']]) {
-      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
-      try {
-        await handler(ws, { message: msg, path, query, params });
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    await dispatchMessage(ws, services['sandbox-account'], ['reset-funds'], { message: msg, path, query, params });
   });
 
   await services['sandbox-account']['send-balance'](ws);
@@ -29,17 +23,11 @@ exports[`Route component renders the route of a channel that only receives 1`] =
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
-    const msg = isBinary ? data : parseText(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    for (const handler of [services['sandbox-simulator'].simulateFill]) {
-      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
-      try {
-        await handler(ws, { message: msg, path, query, params });
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    await dispatchMessage(ws, services['sandbox-simulator'], ['simulateFill'], { message: msg, path, query, params });
   });
 });
 
@@ -60,18 +48,11 @@ exports[`Route component renders the route of a channel with one send operation 
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
-    const msg = isBinary ? data : parseText(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    // Every handler below is called for each message: a handler has to ignore the messages of the other operations.
-    for (const handler of [services['order-entry'].placeOrder, services['order-entry'].cancelOrder, services['order-entry'].receivePing]) {
-      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
-      try {
-        await handler(ws, { message: msg, path, query, params });
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    await dispatchMessage(ws, services['order-entry'], ['placeOrder', 'cancelOrder', 'receivePing'], { message: msg, path, query, params });
   });
 
   await services['order-entry'].sendExecutionReport(ws);
@@ -85,17 +66,11 @@ exports[`Route component renders the route of a channel with several send operat
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to the handlers parsed.
-    const msg = isBinary ? data : parseText(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
     console.log(\`\${util.styleText('yellow', path)} message was received:\`, util.inspect(msg, { depth: null, colors: true }));
-    for (const handler of [services['market-data'].manageSubscription]) {
-      // Each handler has its own try, so a handler that throws doesn't stop the ones after it.
-      try {
-        await handler(ws, { message: msg, path, query, params });
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    await dispatchMessage(ws, services['market-data'], ['manageSubscription'], { message: msg, path, query, params });
   });
 
   await services['market-data'].sendBookSnapshot(ws);

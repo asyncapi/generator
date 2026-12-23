@@ -5,6 +5,7 @@ import { Route } from '../../../components/Route';
 
 /**
  * Generates `src/api/routes.js`, which exports a `Map` of route path to connection handler, one entry per channel of the selected server.
+ * A route passes each received message to the handler of the one operation it belongs to, which `routeMessage` of `src/lib/messageRouter.js` finds.
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
@@ -16,6 +17,8 @@ export default function ({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
   const pathname = getServerPathname(server);
   const channels = getServerChannels(server);
+  // A server that only sends has no message to route.
+  const receivesMessages = channels.some((channel) => channel.operations().filterByReceive().length > 0);
 
   const routes = channels.map((channel) => {
     const operations = channel.operations();
@@ -34,18 +37,45 @@ export default function ({ asyncapi, params }) {
   return (
     <File name="routes.js">
       <Text>{'const util = require(\'util\');'}</Text>
+      {receivesMessages && (
+        <Text>
+          {`const { compileOperationSchemas } = require('../lib/schemas');
+const { parseMessage, routeMessage } = require('../lib/messageRouter');`}
+        </Text>
+      )}
       <ServiceRequires channels={channels} />
+      {receivesMessages && (
+        <Text>
+          {`
+/**
+ * Passes a received message to the handler of the one operation it belongs to.
+ * A message that matches no operation of the channel, or more than one, reaches no handler: the client gets an error message instead.
+ *
+ * @param {object} ws WebSocket connection.
+ * @param {object} service The service of the channel, which has the handler of each operation by operation id.
+ * @param {string[]} operationIds The ids of the receive operations of the channel.
+ * @param {object} options What the handler gets: the message, the path, the query parameters and the values of the path parameters.
+ */
+const dispatchMessage = async (ws, service, operationIds, options) => {
+  // A handler that throws, or a message that can't be answered, doesn't stop the server.
+  try {
+    const schemas = await compileOperationSchemas();
+    const { operationId, matches } = routeMessage(options.message, schemas, operationIds);
+    if (operationId === undefined) {
+      const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+      console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called.\`);
+      ws.send(JSON.stringify({ error: \`The message matches \${reason} of this channel.\` }));
+      return;
+    }
+    await service[operationId](ws, options);
+  } catch (err) {
+    console.error(err);
+  }
+};`}
+        </Text>
+      )}
       <Text newLines={2}>
         {`
-// A text message goes to the handlers as its JSON value, or as the text itself when it is not JSON.
-const parseText = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-};
-
 const routes = new Map();`}
       </Text>
       {routes}

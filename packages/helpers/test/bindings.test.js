@@ -44,7 +44,7 @@ describe('getQueryParams integration test with AsyncAPI', () => {
     expect(params.get('heartbeat')).toBe('false');
     expect(params.get('top_of_book')).toBe('false');
     expect(params.get('bids')).toBe('true');
-    expect(params.get('offers')).toBe('');
+    expect(params.get('offers')).toBeUndefined();
   });
 
   it('should return null for channel without WebSocket binding', () => {
@@ -119,7 +119,7 @@ describe('getQueryParamsForAllChannels integration test with AsyncAPI', () => {
     expect(params.get('heartbeat')).toBe('false');
     expect(params.get('top_of_book')).toBe('false');
     expect(params.get('bids')).toBe('true');
-    expect(params.get('offers')).toBe('');
+    expect(params.get('offers')).toBeUndefined();
   });
 
   it('should return empty map for channel without WebSocket binding', () => {
@@ -162,5 +162,57 @@ describe('getQueryParamsForAllChannels integration test with AsyncAPI', () => {
     expect(allParams.size).toBe(1);
     expect(allParams.has('marketDataV1')).toBe(true);
     expect(allParams.has('marketDataV1NoBinding')).toBe(false);
+  });
+});
+describe('getQueryParams default-presence handling', () => {
+  it('distinguishes an explicit empty-string default from no default', () => {
+    const properties = {
+      mode: { type: 'string', default: '' },
+      token: { type: 'string' },
+      heartbeat: { type: 'boolean', default: false }
+    };
+    const channel = {
+      id: () => 'chat',
+      bindings: () => ({
+        has: (name) => name === 'ws',
+        get: () => ({ value: () => ({ query: { properties } }) })
+      })
+    };
+    const params = getQueryParams({
+      isEmpty: () => false,
+      all: () => [channel]
+    });
+
+    expect(params.get('mode')).toBe('');
+    expect(params.get('token')).toBeUndefined();
+    expect(params.get('heartbeat')).toBe('false');
+  });
+
+  it('only counts an own default, whatever the schema object shape', () => {
+    // Hand-built stand-in: a parsed document cannot express null-prototype
+    // or prototype-inheriting schema objects, which are the shapes under test.
+    const nullProto = Object.create(null);
+    nullProto.type = 'string';
+    nullProto.default = 'bare';
+    const properties = {
+      bare: nullProto,
+      shadowed: { type: 'string', hasOwnProperty: 'not a function', default: 'own' },
+      inherited: Object.create({ default: 'from-prototype' })
+    };
+    const channel = {
+      id: () => 'chat',
+      bindings: () => ({
+        has: (name) => name === 'ws',
+        get: () => ({ value: () => ({ query: { properties } }) })
+      })
+    };
+    const params = getQueryParams({
+      isEmpty: () => false,
+      all: () => [channel]
+    });
+
+    expect(params.get('bare')).toBe('bare');
+    expect(params.get('shadowed')).toBe('own');
+    expect(params.get('inherited')).toBeUndefined();
   });
 });

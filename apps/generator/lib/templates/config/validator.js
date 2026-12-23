@@ -35,7 +35,7 @@ module.exports.validateTemplateConfig = (templateConfig, templateParams, asyncap
   isTemplateCompatible(generator, apiVersion);
   isRequiredParamProvided(parameters, templateParams);
   isProvidedTemplateRendererSupported(templateConfig);
-  if (asyncapiDocument && templateParams.server) {
+  if (asyncapiDocument && templateParams?.server) {
     let server;
     if (usesNewAPI(templateConfig)) {
       server = asyncapiDocument.servers().get(templateParams.server);
@@ -75,7 +75,7 @@ function isTemplateCompatible(generator, apiVersion) {
  */
 function isRequiredParamProvided(configParams, templateParams) {
   const missingParams = Object.keys(configParams || {})
-    .filter(key => configParams[key].required && templateParams[key] === undefined);
+    .filter(key => configParams[key]?.required && (templateParams || {})[key] === undefined);
 
   if (missingParams.length) {
     throw new Error(`This template requires the following missing params: ${missingParams}.`);
@@ -107,12 +107,15 @@ function isProvidedParameterSupported(configParams, templateParams) {
   );
 
   if (!wrongParams.length) return;
-  if (!configParams || !Object.keys(configParams).length) throw new Error('This template doesn\'t have any params.');
+  const validConfigParams = Object.fromEntries(
+    Object.entries(configParams || {}).filter(([, value]) => Boolean(value))
+  );
+  if (!Object.keys(validConfigParams).length) throw new Error('This template doesn\'t have any params.');
 
   let suggestionsString = '';
 
   wrongParams.forEach(wp => {
-    suggestionsString += `\nDid you mean "${getParamSuggestion(wp,configParams)}" instead of "${wp}"?`;
+    suggestionsString += `\nDid you mean "${getParamSuggestion(wp, validConfigParams)}" instead of "${wp}"?`;
   });
 
   throw new Error(`This template doesn't have the following params: ${wrongParams}.${suggestionsString}`);
@@ -182,8 +185,12 @@ function validateConditionalFiles(conditionalFiles) {
  */
 function validateConditionalGeneration(conditionalGeneration) {
   if (!conditionalGeneration || typeof conditionalGeneration !== 'object') return;
+  if (Array.isArray(conditionalGeneration))
+    throw new Error('Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions');
   
   for (const [fileName, def] of Object.entries(conditionalGeneration)) {
+    if (!def || typeof def !== 'object' || Array.isArray(def))
+      throw new Error(`Invalid 'conditionalGeneration' entry for ${fileName}: ${def}`);
     const { subject, parameter, validation } = def;
     if (subject && typeof subject !== 'string')
       throw new Error(`Invalid 'subject' for ${fileName}: ${subject}`);

@@ -411,5 +411,70 @@ describe('Template Configuration Validator', () => {
       expect(() => validateTemplateConfig(withNull, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: null');
       expect(() => validateTemplateConfig(withArray, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: ');
     });
+
+    it('should throw descriptive error when conditionalGeneration is an array', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        conditionalGeneration: ['foo.js']
+      };
+
+      expect(() => validateTemplateConfig(templateConfig, {}, asyncapiDocument)).toThrow(
+        'Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions'
+      );
+    });
+
+    it('should throw descriptive error when a conditionalGeneration entry is null, non-object, or an array', () => {
+      const withNullEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': null
+        }
+      };
+      const withPrimitiveEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': 'invalid'
+        }
+      };
+      const withArrayEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': []
+        }
+      };
+
+      expect(() => validateTemplateConfig(withNullEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: null');
+      expect(() => validateTemplateConfig(withPrimitiveEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: invalid');
+      expect(() => validateTemplateConfig(withArrayEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: ');
+    });
+
+    it('should not throw TypeError or suggest a falsy parameter to itself', () => {
+      const withNullParam = {
+        ...v2TemplateConfig,
+        parameters: { env: null }
+      };
+      const withMixedFalsyParam = {
+        ...v2TemplateConfig,
+        parameters: {
+          env: { description: 'ok' },
+          disabled: false
+        }
+      };
+      const withRequiredParam = {
+        ...v2TemplateConfig,
+        parameters: {
+          env: { required: true }
+        }
+      };
+
+      expect(() => validateTemplateConfig(withNullParam, {}, asyncapiDocument)).not.toThrow();
+      expect(() => validateTemplateConfig(withNullParam, { env: 'prod' }, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
+      expect(() => validateTemplateConfig(withMixedFalsyParam, { disabled: 'prod' }, asyncapiDocument)).toThrow(
+        'This template doesn\'t have the following params: disabled.\nDid you mean "env" instead of "disabled"?'
+      );
+      expect(() => validateTemplateConfig(withRequiredParam, undefined, asyncapiDocument)).toThrow(
+        'This template requires the following missing params: env.'
+      );
+    });
   });
 });

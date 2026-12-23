@@ -74,6 +74,33 @@ function fetchSpecError(link, status, statusText) {
   return `Failed to fetch AsyncAPI document from ${link}: HTTP ${status}${statusText}`;
 }
 
+function formatInvalidValue(value) {
+  if (Array.isArray(value)) {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '[Array]';
+    }
+  }
+  try {
+    return String(value);
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
+}
+
+function invalidConditionalGenerationObject() {
+  return 'Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions';
+}
+
+function invalidConditionalGenerationEntry(fileName, def) {
+  return `Invalid 'conditionalGeneration' entry for ${fileName}: ${formatInvalidValue(def)}`;
+}
+
+function invalidConditionalGenerationValidation(fileName, validation) {
+  return `Invalid 'validation' object for ${fileName}: ${formatInvalidValue(validation)}`;
+}
+
 module.exports = {
   TEMPLATE_INSTALL_FLAG_MSG,
   TEMPLATE_INSTALL_DISK_MSG,
@@ -93,5 +120,8 @@ module.exports = {
   mappedRefOutsideBaseFolder,
   mappedRefSymlinkOutsideBaseFolder,
   errorOpeningFile,
-  fetchSpecError
+  fetchSpecError,
+  invalidConditionalGenerationObject,
+  invalidConditionalGenerationEntry,
+  invalidConditionalGenerationValidation
 };

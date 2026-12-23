@@ -5,6 +5,7 @@ const levenshtein = require('levenshtein-edit-distance');
 // eslint-disable-next-line no-unused-vars
 const {AsyncAPIDocumentInterface, AsyncAPIDocument} = require('@asyncapi/parser');
 const { usesNewAPI } = require('../../parser');
+const logMessage = require('../../logMessages');
 
 const ajv = new Ajv({ allErrors: true });
 
@@ -35,7 +36,7 @@ module.exports.validateTemplateConfig = (templateConfig, templateParams, asyncap
   isTemplateCompatible(generator, apiVersion);
   isRequiredParamProvided(parameters, templateParams);
   isProvidedTemplateRendererSupported(templateConfig);
-  if (asyncapiDocument && templateParams.server) {
+  if (asyncapiDocument && templateParams?.server) {
     let server;
     if (usesNewAPI(templateConfig)) {
       server = asyncapiDocument.servers().get(templateParams.server);
@@ -75,7 +76,7 @@ function isTemplateCompatible(generator, apiVersion) {
  */
 function isRequiredParamProvided(configParams, templateParams) {
   const missingParams = Object.keys(configParams || {})
-    .filter(key => configParams[key].required && templateParams[key] === undefined);
+    .filter(key => configParams[key]?.required && templateParams?.[key] === undefined);
 
   if (missingParams.length) {
     throw new Error(`This template requires the following missing params: ${missingParams}.`);
@@ -102,15 +103,20 @@ function getParamSuggestion(wrongParam, configParams) {
  * @param {Object} templateParams All parameters provided to generator
  */
 function isProvidedParameterSupported(configParams, templateParams) {
-  const wrongParams = Object.keys(templateParams || {}).filter(key => !configParams?.[key]);
+  const wrongParams = Object.keys(templateParams || {}).filter(
+    key => !Object.hasOwn(configParams || {}, key) || !configParams[key]
+  );
 
   if (!wrongParams.length) return;
-  if (!configParams) throw new Error('This template doesn\'t have any params.');
+  const validConfigParams = Object.fromEntries(
+    Object.entries(configParams || {}).filter(([, value]) => Boolean(value))
+  );
+  if (!Object.keys(validConfigParams).length) throw new Error('This template doesn\'t have any params.');
 
   let suggestionsString = '';
 
   wrongParams.forEach(wp => {
-    suggestionsString += `\nDid you mean "${getParamSuggestion(wp,configParams)}" instead of "${wp}"?`;
+    suggestionsString += `\nDid you mean "${getParamSuggestion(wp, validConfigParams)}" instead of "${wp}"?`;
   });
 
   throw new Error(`This template doesn't have the following params: ${wrongParams}.${suggestionsString}`);
@@ -174,23 +180,47 @@ function validateConditionalFiles(conditionalFiles) {
 }
 
 /**
+ * Checks whether a value is a non-null, non-array object.
+ * @private
+ * @param {*} value Value to check.
+ * @return {Boolean}
+ */
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Validates a single conditionalGeneration entry.
+ * @private
+ * @param {String} fileName Target filename key.
+ * @param {Object} def Condition definition.
+ */
+function validateConditionalGenerationEntry(fileName, def) {
+  if (!isPlainObject(def))
+    throw new Error(logMessage.invalidConditionalGenerationEntry(fileName, def));
+  const { subject, parameter, validation } = def;
+  if (subject && typeof subject !== 'string')
+    throw new Error(`Invalid 'subject' for ${fileName}: ${subject}`);
+  if (parameter && typeof parameter !== 'string')
+    throw new Error(`Invalid 'parameter' for ${fileName}: ${parameter}`);
+  if (subject && parameter)
+    throw new Error(`Both 'subject' and 'parameter' cannot be defined for ${fileName}`);
+  if (!isPlainObject(validation))
+    throw new Error(logMessage.invalidConditionalGenerationValidation(fileName, validation));
+  def.validate = ajv.compile(validation);
+}
+
+/**
  * Validates conditionalGeneration settings in the template config.
  * @private
  * @param {Object} conditionalGeneration - The conditions specified in the template config.
  */
 function validateConditionalGeneration(conditionalGeneration) {
   if (!conditionalGeneration || typeof conditionalGeneration !== 'object') return;
-  
+  if (Array.isArray(conditionalGeneration))
+    throw new Error(logMessage.invalidConditionalGenerationObject());
+
   for (const [fileName, def] of Object.entries(conditionalGeneration)) {
-    const { subject, parameter, validation } = def;
-    if (subject && typeof subject !== 'string')
-      throw new Error(`Invalid 'subject' for ${fileName}: ${subject}`);
-    if (parameter && typeof parameter !== 'string')
-      throw new Error(`Invalid 'parameter' for ${fileName}: ${parameter}`);
-    if (subject && parameter)
-      throw new Error(`Both 'subject' and 'parameter' cannot be defined for ${fileName}`);
-    if (typeof validation !== 'object')
-      throw new Error(`Invalid 'validation' object for ${fileName}: ${validation}`);
-    def.validate = ajv.compile(validation);
+    validateConditionalGenerationEntry(fileName, def);
   }
 }

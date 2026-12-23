@@ -365,5 +365,138 @@ describe('Template Configuration Validator', () => {
 
       expect(() => validateTemplateConfig(templateConfig, templateParams, asyncapiDocument)).toThrow('Server "dummy-mqtt" uses the mqtt protocol but this template only supports the following ones: myprotocol.');
     });
+
+    it('should throw error when parameters is an empty object and unknown param is provided', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        parameters: {}
+      };
+      const templateParams = { foo: 'bar' };
+
+      expect(() => validateTemplateConfig(templateConfig, templateParams, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
+    });
+
+    it('should throw error when parameters is an empty object and prototype-inherited key is provided', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        parameters: {}
+      };
+
+      expect(() => validateTemplateConfig(templateConfig, { toString: 'bar' }, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
+    });
+
+    it('should pass when parameters is an empty object and no params are provided', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        parameters: {}
+      };
+
+      expect(() => validateTemplateConfig(templateConfig, {}, asyncapiDocument)).not.toThrow();
+    });
+
+    it('should throw error when conditionalGeneration validation is null or an array', () => {
+      const withNull = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'test.js': { subject: 'info.title', validation: null }
+        }
+      };
+      const withArray = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'test.js': { subject: 'info.title', validation: [] }
+        }
+      };
+
+      expect(() => validateTemplateConfig(withNull, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: null');
+      expect(() => validateTemplateConfig(withArray, {}, asyncapiDocument)).toThrow('Invalid \'validation\' object for test.js: []');
+    });
+
+    it('should safely format non-primitive arrays in conditionalGeneration validation errors', () => {
+      const withBadArray = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'test.js': { subject: 'info.title', validation: [{ toString: null }] }
+        }
+      };
+
+      expect(() => validateTemplateConfig(withBadArray, {}, asyncapiDocument)).toThrow(
+        'Invalid \'validation\' object for test.js: [{"toString":null}]'
+      );
+    });
+
+    it('should throw descriptive error when conditionalGeneration is an array', () => {
+      const templateConfig = {
+        ...v2TemplateConfig,
+        conditionalGeneration: ['foo.js']
+      };
+
+      expect(() => validateTemplateConfig(templateConfig, {}, asyncapiDocument)).toThrow(
+        'Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions'
+      );
+    });
+
+    it('should throw descriptive error when a conditionalGeneration entry is null, non-object, or an array', () => {
+      const withNullEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': null
+        }
+      };
+      const withPrimitiveEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': 'invalid'
+        }
+      };
+      const withArrayEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': []
+        }
+      };
+      const withBadArrayEntry = {
+        ...v2TemplateConfig,
+        conditionalGeneration: {
+          'foo.js': [{ toString: null }]
+        }
+      };
+
+      expect(() => validateTemplateConfig(withNullEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: null');
+      expect(() => validateTemplateConfig(withPrimitiveEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: invalid');
+      expect(() => validateTemplateConfig(withArrayEntry, {}, asyncapiDocument)).toThrow('Invalid \'conditionalGeneration\' entry for foo.js: []');
+      expect(() => validateTemplateConfig(withBadArrayEntry, {}, asyncapiDocument)).toThrow(
+        'Invalid \'conditionalGeneration\' entry for foo.js: [{"toString":null}]'
+      );
+    });
+
+    it('should not throw TypeError or suggest a falsy parameter to itself', () => {
+      const withNullParam = {
+        ...v2TemplateConfig,
+        parameters: { env: null }
+      };
+      const withMixedFalsyParam = {
+        ...v2TemplateConfig,
+        parameters: {
+          env: { description: 'ok' },
+          disabled: false
+        }
+      };
+      const withRequiredParam = {
+        ...v2TemplateConfig,
+        parameters: {
+          env: { required: true }
+        }
+      };
+
+      expect(() => validateTemplateConfig(withNullParam, {}, asyncapiDocument)).not.toThrow();
+      expect(() => validateTemplateConfig(withNullParam, { env: 'prod' }, asyncapiDocument)).toThrow('This template doesn\'t have any params.');
+      expect(() => validateTemplateConfig(withMixedFalsyParam, { disabled: 'prod' }, asyncapiDocument)).toThrow(
+        'This template doesn\'t have the following params: disabled.\nDid you mean "env" instead of "disabled"?'
+      );
+      expect(() => validateTemplateConfig(withRequiredParam, undefined, asyncapiDocument)).toThrow(
+        'This template requires the following missing params: env.'
+      );
+    });
   });
 });

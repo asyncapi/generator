@@ -217,6 +217,7 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 const WebSocket = require('ws');
 const { compileOperationSchemas } = require('./schemas');
 const sendOperations = require('./sendOperations');
+const { parseMessage, routeMessage } = require('./messageRouter');
 class HoppscotchClient {
 
   /*
@@ -231,6 +232,7 @@ class HoppscotchClient {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
     this.websocket = null;
     this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
     this.errorHandlers = [];
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
@@ -276,6 +278,23 @@ class HoppscotchClient {
           // Default message logging
           console.log('Message received:', event.data);
         }
+        // The handler of a receive operation gets only the messages of its operation
+        if (this.receiveOperationHandlers?.size > 0) {
+          this.compileOperationSchemas()
+            .then(() => {
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+              if (operationId === undefined) {
+                const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+                console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+                return;
+              }
+              const handler = this.receiveOperationHandlers.get(operationId);
+              if (handler) {
+                this.handleMessage(event.data, handler);
+              }
+            })
+            .catch((error) => console.error('Error in the handler of a receive operation:', error));
+        }
       };
 
           // On error first call custom error handlers, then default error behavior
@@ -305,6 +324,23 @@ class HoppscotchClient {
       this.messageHandlers.push(handler);
     } else {
       console.warn('Message handler must be a function');
+    }
+  }
+
+  /**
+   * Registers the handler of the handleTimeStampMessage operation. It replaces the handler that was registered for the operation before.
+   * The handler gets only the messages of this operation. A message belongs to the operation when it has the discriminator
+   * of the operation's payload, or, without a discriminator, when the schema of this operation is the only one that accepts it.
+   * A message that matches no operation, or more than one, reaches no operation handler.
+   * The handlers of registerMessageHandler() get every message, also the ones this handler gets.
+   *
+   * @param {Function} handler - Callback that gets the message as it was received.
+   */
+  registerHandleTimeStampMessageHandler(handler) {
+    if (typeof handler === 'function') {
+      this.receiveOperationHandlers.set('handleTimeStampMessage', handler);
+    } else {
+      console.warn('Operation handler must be a function');
     }
   }
 
@@ -344,7 +380,12 @@ class HoppscotchClient {
     }
 
     try {
-      this.compiledSchemas = await compileOperationSchemas();
+      const compiledSchemas = await compileOperationSchemas();
+      // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+      if (this.schemasCompiled) {
+        return;
+      }
+      this.compiledSchemas = compiledSchemas;
       this.schemasCompiled = true;
       console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
@@ -432,10 +473,8 @@ module.exports = HoppscotchClient;
 exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: example.js 1`] = `
 "const HoppscotchClient = require('./client');
 
-function myMessageHandler(message) {
-  console.log('====================');
-  console.log('Just proving I got the message in myMessageHandler:', message);
-  console.log('====================');
+function handleHandleTimeStampMessage(message) {
+  console.log('[handleTimeStampMessage] Received message:', message);
 }
 
 function myErrorHandler(error) {
@@ -450,7 +489,7 @@ function outgoingProcessor(message) {
 
 async function main() {
   const hoppscotchClient = new HoppscotchClient();
-  hoppscotchClient.registerMessageHandler(myMessageHandler);
+  hoppscotchClient.registerHandleTimeStampMessageHandler(handleHandleTimeStampMessage);
   hoppscotchClient.registerErrorHandler(myErrorHandler);
 
   hoppscotchClient.registerOutgoingProcessor(outgoingProcessor);
@@ -475,6 +514,105 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'handleTimeStampMessage', discriminators: [null] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  if (operation.discriminators.length === 0) {
+    return true;
+  }
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
 "
 `;
 
@@ -779,6 +917,7 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 const WebSocket = require('ws');
 const { compileOperationSchemas } = require('./schemas');
 const sendOperations = require('./sendOperations');
+const { parseMessage, routeMessage } = require('./messageRouter');
 class HoppscotchEchoWebSocketClient {
 
   /*
@@ -793,6 +932,7 @@ class HoppscotchEchoWebSocketClient {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
     this.websocket = null;
     this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
     this.errorHandlers = [];
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
@@ -838,6 +978,23 @@ class HoppscotchEchoWebSocketClient {
           // Default message logging
           console.log('Message received:', event.data);
         }
+        // The handler of a receive operation gets only the messages of its operation
+        if (this.receiveOperationHandlers?.size > 0) {
+          this.compileOperationSchemas()
+            .then(() => {
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+              if (operationId === undefined) {
+                const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+                console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+                return;
+              }
+              const handler = this.receiveOperationHandlers.get(operationId);
+              if (handler) {
+                this.handleMessage(event.data, handler);
+              }
+            })
+            .catch((error) => console.error('Error in the handler of a receive operation:', error));
+        }
       };
 
           // On error first call custom error handlers, then default error behavior
@@ -867,6 +1024,23 @@ class HoppscotchEchoWebSocketClient {
       this.messageHandlers.push(handler);
     } else {
       console.warn('Message handler must be a function');
+    }
+  }
+
+  /**
+   * Registers the handler of the handleTimeStampMessage operation. It replaces the handler that was registered for the operation before.
+   * The handler gets only the messages of this operation. A message belongs to the operation when it has the discriminator
+   * of the operation's payload, or, without a discriminator, when the schema of this operation is the only one that accepts it.
+   * A message that matches no operation, or more than one, reaches no operation handler.
+   * The handlers of registerMessageHandler() get every message, also the ones this handler gets.
+   *
+   * @param {Function} handler - Callback that gets the message as it was received.
+   */
+  registerHandleTimeStampMessageHandler(handler) {
+    if (typeof handler === 'function') {
+      this.receiveOperationHandlers.set('handleTimeStampMessage', handler);
+    } else {
+      console.warn('Operation handler must be a function');
     }
   }
 
@@ -906,7 +1080,12 @@ class HoppscotchEchoWebSocketClient {
     }
 
     try {
-      this.compiledSchemas = await compileOperationSchemas();
+      const compiledSchemas = await compileOperationSchemas();
+      // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+      if (this.schemasCompiled) {
+        return;
+      }
+      this.compiledSchemas = compiledSchemas;
       this.schemasCompiled = true;
       console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
@@ -994,10 +1173,8 @@ module.exports = HoppscotchEchoWebSocketClient;
 exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: example.js 1`] = `
 "const HoppscotchEchoWebSocketClient = require('./client');
 
-function myMessageHandler(message) {
-  console.log('====================');
-  console.log('Just proving I got the message in myMessageHandler:', message);
-  console.log('====================');
+function handleHandleTimeStampMessage(message) {
+  console.log('[handleTimeStampMessage] Received message:', message);
 }
 
 function myErrorHandler(error) {
@@ -1012,7 +1189,7 @@ function outgoingProcessor(message) {
 
 async function main() {
   const hoppscotchEchoWebSocketClient = new HoppscotchEchoWebSocketClient();
-  hoppscotchEchoWebSocketClient.registerMessageHandler(myMessageHandler);
+  hoppscotchEchoWebSocketClient.registerHandleTimeStampMessageHandler(handleHandleTimeStampMessage);
   hoppscotchEchoWebSocketClient.registerErrorHandler(myErrorHandler);
 
   hoppscotchEchoWebSocketClient.registerOutgoingProcessor(outgoingProcessor);
@@ -1037,6 +1214,105 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'handleTimeStampMessage', discriminators: [null] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  if (operation.discriminators.length === 0) {
+    return true;
+  }
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
 "
 `;
 
@@ -1290,6 +1566,7 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 const WebSocket = require('ws');
 const { compileOperationSchemas } = require('./schemas');
 const sendOperations = require('./sendOperations');
+const { parseMessage, routeMessage } = require('./messageRouter');
 class PostmanEchoWebSocketClientClient {
 
   /*
@@ -1304,6 +1581,7 @@ class PostmanEchoWebSocketClientClient {
     this.url = url || \\"wss://ws.postman-echo.com/raw\\";
     this.websocket = null;
     this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
     this.errorHandlers = [];
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
@@ -1348,6 +1626,23 @@ class PostmanEchoWebSocketClientClient {
         } else {
           // Default message logging
           console.log('Message received:', event.data);
+        }
+        // The handler of a receive operation gets only the messages of its operation
+        if (this.receiveOperationHandlers?.size > 0) {
+          this.compileOperationSchemas()
+            .then(() => {
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+              if (operationId === undefined) {
+                const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+                console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+                return;
+              }
+              const handler = this.receiveOperationHandlers.get(operationId);
+              if (handler) {
+                this.handleMessage(event.data, handler);
+              }
+            })
+            .catch((error) => console.error('Error in the handler of a receive operation:', error));
         }
       };
 
@@ -1417,7 +1712,12 @@ class PostmanEchoWebSocketClientClient {
     }
 
     try {
-      this.compiledSchemas = await compileOperationSchemas();
+      const compiledSchemas = await compileOperationSchemas();
+      // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+      if (this.schemasCompiled) {
+        return;
+      }
+      this.compiledSchemas = compiledSchemas;
       this.schemasCompiled = true;
       console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
@@ -1548,6 +1848,103 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for postman echo: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  if (operation.discriminators.length === 0) {
+    return true;
+  }
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
 "
 `;
 

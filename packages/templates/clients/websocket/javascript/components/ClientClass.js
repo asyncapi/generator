@@ -2,8 +2,9 @@ import { Text } from '@asyncapi/generator-react-sdk';
 import { Constructor } from './Constructor';
 import { CloseConnection, RegisterMessageHandler, RegisterErrorHandler, SendOperations, Connect, HandleMessage, RegisterOutgoingProcessor } from '@asyncapi/generator-components';
 import { ModuleExport } from './ModuleExport';
+import { RegisterReceiveOperations } from './RegisterReceiveOperations';
 
-export function ClientClass({ clientName, serverUrl, title, sendOperations }) {
+export function ClientClass({ clientName, serverUrl, title, sendOperations, receiveOperations }) {
   return (
     <Text>
       <Text newLines={2}>
@@ -15,6 +16,7 @@ export function ClientClass({ clientName, serverUrl, title, sendOperations }) {
         language="javascript" 
         methodParams={['handler']}
       />
+      <RegisterReceiveOperations receiveOperations={receiveOperations} />
       <RegisterErrorHandler
         language="javascript" 
         methodParams={['handler']}
@@ -40,7 +42,12 @@ async compileOperationSchemas() {
   }
 
   try {
-    this.compiledSchemas = await compileOperationSchemas();
+    const compiledSchemas = await compileOperationSchemas();
+    // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+    if (this.schemasCompiled) {
+      return;
+    }
+    this.compiledSchemas = compiledSchemas;
     this.schemasCompiled = true;
     console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
   } catch (error) {

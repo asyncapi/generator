@@ -31,3 +31,4 @@ export { OutgoingProcessor } from './components/example/OutgoingProcessor';
 export { RegisterOutgoingProcessor } from './components/RegisterOutgoingProcessor';
 export { CompileOperationSchemas } from './components/CompileOperationSchemas';
 export { SendOperationFunctions } from './components/SendOperationFunctions';
+export { MessageRouter } from './components/MessageRouter';

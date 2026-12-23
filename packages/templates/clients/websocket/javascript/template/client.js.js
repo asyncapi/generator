@@ -19,6 +19,7 @@ export default function ({ asyncapi, params }) {
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
   const serverUrl = getServerUrl(server);
   const sendOperations = asyncapi.operations().filterBySend();
+  const receiveOperations = asyncapi.operations().filterByReceive();
   return (
     <File name={params.clientFileName}>
       <FileHeaderInfo
@@ -28,9 +29,13 @@ export default function ({ asyncapi, params }) {
       />
       <DependencyProvider
         language="javascript"
-        additionalDependencies={['const { compileOperationSchemas } = require(\'./schemas\');', 'const sendOperations = require(\'./sendOperations\');']}
+        additionalDependencies={[
+          'const { compileOperationSchemas } = require(\'./schemas\');',
+          'const sendOperations = require(\'./sendOperations\');',
+          'const { parseMessage, routeMessage } = require(\'./messageRouter\');'
+        ]}
       />
-      <ClientClass clientName={clientName} serverUrl={serverUrl} title={title} sendOperations={sendOperations} />
+      <ClientClass clientName={clientName} serverUrl={serverUrl} title={title} sendOperations={sendOperations} receiveOperations={receiveOperations} />
     </File>
   );
 }

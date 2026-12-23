@@ -26,6 +26,23 @@ exports[`OnMessage renders per language renders javascript OnMessage method 1`] 
         // Default message logging
         console.log('Message received:', event.data);
       }
+      // The handler of a receive operation gets only the messages of its operation
+      if (this.receiveOperationHandlers?.size > 0) {
+        this.compileOperationSchemas()
+          .then(() => {
+            const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+            if (operationId === undefined) {
+              const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+              console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+              return;
+            }
+            const handler = this.receiveOperationHandlers.get(operationId);
+            if (handler) {
+              this.handleMessage(event.data, handler);
+            }
+          })
+          .catch((error) => console.error('Error in the handler of a receive operation:', error));
+      }
     };"
 `;
 

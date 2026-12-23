@@ -34,9 +34,9 @@ be embedded inside the `finally` block of the example script.
 * [Handlers](#Handlers) ⇒ `JSX.Element`<br/>
   
   Renders the message/error handler definitions block for the runnable
-example script. JavaScript and Dart render a static pair of placeholder
-handlers; Python renders one per-receive-operation handler plus a custom
-error handler.
+example script. Dart renders a static pair of placeholder handlers.
+Python and JavaScript render one handler per receive operation plus an
+error handler; without receive operations JavaScript renders the static pair.
 
 * [Imports](#Imports) ⇒ `JSX.Element`<br/>
   
@@ -77,6 +77,14 @@ an error to registered handlers (or logs it when none are registered).
   
   Renders a WebSocket message handler method with optional pre- and post-execution logic.
 
+* [MessageRouter](#MessageRouter) ⇒ `JSX.Element`<br/>
+  
+  Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
+The module exports `parseMessage(data)`, which reads a text message as its JSON value, and `routeMessage(message, schemas, operationIds)`.
+`routeMessage` routes by the discriminator of the payload (`discriminator: <property>` on the payload and a `const` on that property).
+When no discriminator matches, it routes by schema with `@asyncapi/keeper`, and only when the schema of exactly one operation accepts the message.
+It returns `{ operationId, matches }`: `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
+
 * [MethodGenerator](#MethodGenerator) ⇒ `JSX.Element`<br/>
   
   Renders a language-specific formatted method definition.
@@ -96,6 +104,12 @@ an error to registered handlers (or logs it when none are registered).
 * [OnMessage](#OnMessage) ⇒ `JSX.Element`<br/>
   
   Renders a WebSocket onMessage event handler for the specified programming language.
+
+The JavaScript handler passes every message to the handlers of `registerMessageHandler`. When the client has handlers
+of receive operations in its `receiveOperationHandlers` map, by operation id, it also passes a message to the handler of the operation
+the message belongs to, and only to that one. For that it calls `parseMessage` and `routeMessage` of the module that `MessageRouter` renders,
+which the client file has to require, and `compileOperationSchemas()` and `compiledSchemas` of the client.
+A message that matches no operation, or more than one, is logged and reaches no operation handler.
 
 * [OnOpen](#OnOpen) ⇒ `JSX.Element`<br/>
   
@@ -403,9 +417,9 @@ renderClose();
 <a name="Handlers"></a>
 ### Handlers()
 Renders the message/error handler definitions block for the runnable
-example script. JavaScript and Dart render a static pair of placeholder
-handlers; Python renders one per-receive-operation handler plus a custom
-error handler.
+example script. Dart renders a static pair of placeholder handlers.
+Python and JavaScript render one handler per receive operation plus an
+error handler; without receive operations JavaScript renders the static pair.
 
 
 **Parameters**
@@ -414,7 +428,7 @@ error handler.
 |------|------|-------------|
 | props | `Object` | Component props. |
 | props.language | `Language` | Target programming language. |
-| props.receiveOps | `Array.<object>` | Python-only: the AsyncAPI receive operations to generate handler definitions for. Defaults to an empty array. Ignored for JavaScript and Dart. |
+| props.receiveOps | `Array.<object>` | Python and JavaScript: the AsyncAPI receive operations to generate handler definitions for. Defaults to an empty array. Ignored for Dart. |
 
 
 
@@ -759,6 +773,52 @@ renderHandleMessage();
 
 
 
+<a name="MessageRouter"></a>
+### MessageRouter()
+Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
+The module exports &#x60;parseMessage(data)&#x60;, which reads a text message as its JSON value, and &#x60;routeMessage(message, schemas, operationIds)&#x60;.
+&#x60;routeMessage&#x60; routes by the discriminator of the payload (&#x60;discriminator: &lt;property&gt;&#x60; on the payload and a &#x60;const&#x60; on that property).
+When no discriminator matches, it routes by schema with &#x60;@asyncapi/keeper&#x60;, and only when the schema of exactly one operation accepts the message.
+It returns &#x60;{ operationId, matches }&#x60;: &#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
+
+
+**Parameters**
+
+| Name | Type | Description |
+|------|------|-------------|
+| props | `Object` | Component props. |
+| props.language | `Language` | The target programming language. |
+| props.receiveOperations | `Array.<Object>` | Array of receive operations from AsyncAPI document. Without any, the module routes no message. |
+
+
+
+**Returns**
+
+- `JSX.Element` - A Text component that contains the whole module.
+
+
+
+**Example**
+
+```js
+import { File } from "@asyncapi/generator-react-sdk";
+import { MessageRouter } from "@asyncapi/generator-components";
+
+// A template file that generates messageRouter.js.
+export default function ({ asyncapi }) {
+  return (
+    <File name="messageRouter.js">
+      <MessageRouter
+        language="javascript"
+        receiveOperations={asyncapi.operations().filterByReceive()}
+      />
+    </File>
+  );
+}
+```
+
+
+
 <a name="MethodGenerator"></a>
 ### MethodGenerator()
 Renders a language-specific formatted method definition.
@@ -966,6 +1026,12 @@ renderOnError();
 <a name="OnMessage"></a>
 ### OnMessage()
 Renders a WebSocket onMessage event handler for the specified programming language.
+
+The JavaScript handler passes every message to the handlers of &#x60;registerMessageHandler&#x60;. When the client has handlers
+of receive operations in its &#x60;receiveOperationHandlers&#x60; map, by operation id, it also passes a message to the handler of the operation
+the message belongs to, and only to that one. For that it calls &#x60;parseMessage&#x60; and &#x60;routeMessage&#x60; of the module that &#x60;MessageRouter&#x60; renders,
+which the client file has to require, and &#x60;compileOperationSchemas()&#x60; and &#x60;compiledSchemas&#x60; of the client.
+A message that matches no operation, or more than one, is logged and reaches no operation handler.
 
 
 **Parameters**

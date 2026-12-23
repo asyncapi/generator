@@ -21,6 +21,7 @@ constructor(url, throwSendErrors = true) {
   this.url = url || ${serverUrlLiteral};
   this.websocket = null;
   this.messageHandlers = [];
+  this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
   this.errorHandlers = [];
   this.outgoingProcessors = [];
   this.compiledSchemas = {};

@@ -14,18 +14,21 @@ import { Main } from '../components/Main';
 export default function ({ asyncapi, params }) {
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
   const instanceName = lowerFirst(clientName);
-  const sendOps = asyncapi.operations().filterBySend();
+  const operations = asyncapi.operations();
+  const sendOps = operations.filterBySend();
+  const receiveOps = operations.filterByReceive();
   const hasSend = sendOps.length > 0;
 
   return (
     <File name={params.exampleFileName}>
       <Imports language="javascript" clientName={clientName} clientFileName={params.clientFileName} />
-      <Handlers language="javascript" />
+      <Handlers language="javascript" receiveOps={receiveOps} />
       {hasSend && <OutgoingProcessor language="javascript" />}
       <Main
         clientName={clientName}
         instanceName={instanceName}
         sendOps={sendOps}
+        receiveOps={receiveOps}
       />
     </File>
   );

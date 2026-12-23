@@ -1,0 +1,114 @@
+asyncapi: 3.0.0
+info:
+  title: Order Service
+  version: 1.0.0
+  description: Receives orders, described from the perspective of the application that receives them.
+servers:
+  production:
+    host: api.example.com
+    protocol: ws
+channels:
+  orders:
+    address: /orders
+    messages:
+      newOrder:
+        $ref: '#/components/messages/newOrder'
+      cancelOrder:
+        $ref: '#/components/messages/cancelOrder'
+      ping:
+        $ref: '#/components/messages/ping'
+      note:
+        $ref: '#/components/messages/note'
+      alert:
+        $ref: '#/components/messages/alert'
+      heartbeat:
+        $ref: '#/components/messages/heartbeat'
+      report:
+        $ref: '#/components/messages/report'
+operations:
+  placeOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/newOrder'
+  cancelOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/cancelOrder'
+  receivePing:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/ping'
+  # One message of this operation has a discriminator and the other has none.
+  receive-notice:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/note'
+      - $ref: '#/channels/orders/messages/alert'
+  # The message of this operation has no payload.
+  receiveHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/heartbeat'
+  sendReport:
+    action: send
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/report'
+components:
+  messages:
+    newOrder:
+      payload:
+        type: object
+        discriminator: event
+        required: [event, symbol]
+        properties:
+          event:
+            type: string
+            const: newOrder
+          symbol:
+            type: string
+    cancelOrder:
+      payload:
+        type: object
+        required: [orderId]
+        properties:
+          orderId:
+            type: integer
+    ping:
+      payload:
+        type: object
+        discriminator: event
+        properties:
+          event:
+            type: string
+            const: ping
+    note:
+      payload:
+        type: string
+    alert:
+      payload:
+        type: object
+        discriminator: level
+        properties:
+          level:
+            type: integer
+            const: 1
+    heartbeat:
+      summary: A message without a payload.
+    report:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer

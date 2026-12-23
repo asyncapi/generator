@@ -5,6 +5,7 @@ const levenshtein = require('levenshtein-edit-distance');
 // eslint-disable-next-line no-unused-vars
 const {AsyncAPIDocumentInterface, AsyncAPIDocument} = require('@asyncapi/parser');
 const { usesNewAPI } = require('../../parser');
+const logMessage = require('../../logMessages');
 
 const ajv = new Ajv({ allErrors: true });
 
@@ -196,7 +197,7 @@ function isPlainObject(value) {
  */
 function validateConditionalGenerationEntry(fileName, def) {
   if (!isPlainObject(def))
-    throw new Error(`Invalid 'conditionalGeneration' entry for ${fileName}: ${def}`);
+    throw new Error(logMessage.invalidConditionalGenerationEntry(fileName, def));
   const { subject, parameter, validation } = def;
   if (subject && typeof subject !== 'string')
     throw new Error(`Invalid 'subject' for ${fileName}: ${subject}`);
@@ -217,7 +218,7 @@ function validateConditionalGenerationEntry(fileName, def) {
 function validateConditionalGeneration(conditionalGeneration) {
   if (!conditionalGeneration || typeof conditionalGeneration !== 'object') return;
   if (Array.isArray(conditionalGeneration))
-    throw new Error('Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions');
+    throw new Error(logMessage.invalidConditionalGenerationObject());
 
   for (const [fileName, def] of Object.entries(conditionalGeneration)) {
     validateConditionalGenerationEntry(fileName, def);

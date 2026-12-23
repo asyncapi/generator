@@ -74,6 +74,14 @@ function fetchSpecError(link, status, statusText) {
   return `Failed to fetch AsyncAPI document from ${link}: HTTP ${status}${statusText}`;
 }
 
+function invalidConditionalGenerationObject() {
+  return 'Invalid \'conditionalGeneration\' object: expected a plain object mapping filenames to condition definitions';
+}
+
+function invalidConditionalGenerationEntry(fileName, def) {
+  return `Invalid 'conditionalGeneration' entry for ${fileName}: ${def}`;
+}
+
 module.exports = {
   TEMPLATE_INSTALL_FLAG_MSG,
   TEMPLATE_INSTALL_DISK_MSG,
@@ -93,5 +101,7 @@ module.exports = {
   mappedRefOutsideBaseFolder,
   mappedRefSymlinkOutsideBaseFolder,
   errorOpeningFile,
-  fetchSpecError
+  fetchSpecError,
+  invalidConditionalGenerationObject,
+  invalidConditionalGenerationEntry
 };

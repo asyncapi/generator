@@ -519,7 +519,7 @@ script in the chosen language. Sibling of &#x60;Close&#x60; and
 | props.language | `Language` | Target programming language. |
 | props.instanceName | `string` | The client instance variable name (e.g. &#x60;echoClient&#x60;, &#x60;echo_client&#x60;). |
 | props.channel | `string` | JavaScript only: the name of the channel to connect to. With it the line is &#x60;connect(&#x27;&lt;channel&gt;&#x27;)&#x60;; without it the line is &#x60;connect()&#x60;, which connects to the URL of the client. |
-| props.parameters | `Object.<string, string>` | JavaScript only: the value of each parameter in the address of the channel, by parameter name. They are written after the channel, as in &#x60;connect(&#x27;rooms&#x27;, { roomId: &#x27;lobby&#x27; })&#x60;. |
+| props.parameters | `Object.<string, string>` | JavaScript only: the value of each parameter in the address of the channel, by parameter name. They are written after the channel, as in &#x60;connect(&#x27;rooms&#x27;, &#123; roomId: &#x27;lobby&#x27; &#125;)&#x60;. |
 
 
 
@@ -789,7 +789,7 @@ Renders a module that finds the receive operation a received message belongs to,
 The module exports &#x60;parseMessage(data)&#x60;, which reads a text message as its JSON value, and &#x60;routeMessage(message, schemas, operationIds)&#x60;.
 &#x60;routeMessage&#x60; routes by the discriminator of the payload (&#x60;discriminator: &lt;property&gt;&#x60; on the payload and a &#x60;const&#x60; on that property).
 When no discriminator matches, it routes by schema with &#x60;@asyncapi/keeper&#x60;, and only when the schema of exactly one operation accepts the message.
-It returns &#x60;{ operationId, matches }&#x60;: &#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
+It returns &#x60;&#123; operationId, matches &#125;&#x60;: &#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
 
 
 **Parameters**

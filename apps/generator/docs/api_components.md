@@ -87,6 +87,7 @@ an error to registered handlers (or logs it when none are registered).
 The module exports `parseMessage(data)`, which reads a text message as its JSON value, and `routeMessage(message, schemas, operationIds)`.
 `routeMessage` routes by the discriminator of the payload (`discriminator: <property>` on the payload and a `const` on that property).
 When no discriminator matches, it routes by schema with `@asyncapi/keeper`, and only when the schema of exactly one operation accepts the message.
+An operation whose messages have no payload gets a message only when no schema accepts it.
 It returns `{ operationId, matches }`: `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
 
 * [MethodGenerator](#MethodGenerator) ⇒ `JSX.Element`<br/>
@@ -789,6 +790,7 @@ Renders a module that finds the receive operation a received message belongs to,
 The module exports &#x60;parseMessage(data)&#x60;, which reads a text message as its JSON value, and &#x60;routeMessage(message, schemas, operationIds)&#x60;.
 &#x60;routeMessage&#x60; routes by the discriminator of the payload (&#x60;discriminator: &lt;property&gt;&#x60; on the payload and a &#x60;const&#x60; on that property).
 When no discriminator matches, it routes by schema with &#x60;@asyncapi/keeper&#x60;, and only when the schema of exactly one operation accepts the message.
+An operation whose messages have no payload gets a message only when no schema accepts it.
 It returns &#x60;&#123; operationId, matches &#125;&#x60;: &#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
 
 

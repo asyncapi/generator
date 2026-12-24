@@ -63,12 +63,9 @@ function matchesByDiscriminator(operation, message) {
  * @param {Object} operation - An entry of receiveOperations.
  * @param {*} message - The message.
  * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
- * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
  */
 function matchesBySchema(operation, message, schemas = []) {
-  if (operation.discriminators.length === 0) {
-    return true;
-  }
   return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
 }
 
@@ -77,6 +74,8 @@ function matchesBySchema(operation, message, schemas = []) {
  *
  * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
  * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
  *
  * The message is routed only when exactly one operation is found. Binary data is never routed.
  *
@@ -93,6 +92,9 @@ function routeMessage(message, schemas = {}, operationIds) {
     matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
     if (matched.length === 0) {
       matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
     }
   }
   const matches = matched.map((operation) => operation.id);
@@ -159,12 +161,9 @@ function matchesByDiscriminator(operation, message) {
  * @param {Object} operation - An entry of receiveOperations.
  * @param {*} message - The message.
  * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
- * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
  */
 function matchesBySchema(operation, message, schemas = []) {
-  if (operation.discriminators.length === 0) {
-    return true;
-  }
   return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
 }
 
@@ -173,6 +172,8 @@ function matchesBySchema(operation, message, schemas = []) {
  *
  * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
  * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
  *
  * The message is routed only when exactly one operation is found. Binary data is never routed.
  *
@@ -189,6 +190,9 @@ function routeMessage(message, schemas = {}, operationIds) {
     matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
     if (matched.length === 0) {
       matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
     }
   }
   const matches = matched.map((operation) => operation.id);

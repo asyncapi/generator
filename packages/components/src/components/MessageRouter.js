@@ -104,12 +104,9 @@ function matchesByDiscriminator(operation, message) {
  * @param {Object} operation - An entry of receiveOperations.
  * @param {*} message - The message.
  * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
- * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
  */
 function matchesBySchema(operation, message, schemas = []) {
-  if (operation.discriminators.length === 0) {
-    return true;
-  }
   return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
 }
 
@@ -118,6 +115,8 @@ function matchesBySchema(operation, message, schemas = []) {
  *
  * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
  * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
  *
  * The message is routed only when exactly one operation is found. Binary data is never routed.
  *
@@ -135,6 +134,9 @@ function routeMessage(message, schemas = {}, operationIds) {
     if (matched.length === 0) {
       matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
     }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
   }
   const matches = matched.map((operation) => operation.id);
   return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
@@ -149,6 +151,7 @@ module.exports = { parseMessage, routeMessage };`;
  * The module exports `parseMessage(data)`, which reads a text message as its JSON value, and `routeMessage(message, schemas, operationIds)`.
  * `routeMessage` routes by the discriminator of the payload (`discriminator: <property>` on the payload and a `const` on that property).
  * When no discriminator matches, it routes by schema with `@asyncapi/keeper`, and only when the schema of exactly one operation accepts the message.
+ * An operation whose messages have no payload gets a message only when no schema accepts it.
  * It returns `{ operationId, matches }`: `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
  *
  * @param {Object} props - Component props.

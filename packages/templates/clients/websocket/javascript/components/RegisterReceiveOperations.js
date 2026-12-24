@@ -27,6 +27,7 @@ export function RegisterReceiveOperations({ receiveOperations }) {
  * Registers the handler of the ${name} operation. It replaces the handler that was registered for the operation before.
  * The handler gets only the messages of this operation. A message belongs to the operation when it has the discriminator
  * of the operation's payload, or, without a discriminator, when the schema of this operation is the only one that accepts it.
+ * An operation whose messages have no payload gets a message only when no schema accepts it.
  * A message that matches no operation, or more than one, reaches no operation handler.
  * The handlers of registerMessageHandler() get every message, also the ones this handler gets.
  *

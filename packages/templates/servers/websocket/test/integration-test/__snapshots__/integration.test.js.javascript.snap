@@ -87,7 +87,7 @@ A handler gets a text message as its JSON value, so \`message.<property>\` reads
 
 A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
 
-A message doesn't say which operation it belongs to, so the server finds it with \`src/lib/messageRouter.js\` and calls only the handler of that operation. A payload with a discriminator in the AsyncAPI document (\`discriminator: <property>\` and a \`const\` on that property) gets the messages that have that value. A message without one goes to the operation whose schema accepts it, when that is exactly one operation of the channel. A message that matches no operation, or more than one, and binary data reach no handler: the server logs it and answers with \`{\\"error\\": \\"...\\"}\`. Schemas that require nothing accept almost any message, so give the payloads of a channel with several receive operations a discriminator.
+A message doesn't say which operation it belongs to, so the server finds it with \`src/lib/messageRouter.js\` and calls only the handler of that operation. A payload with a discriminator in the AsyncAPI document (\`discriminator: <property>\` and a \`const\` on that property) gets the messages that have that value. A message without one goes to the operation whose schema accepts it, when that is exactly one operation of the channel. An operation whose messages have no payload has no schema, so it gets a message only when no schema of the channel accepts it. A message that matches no operation, or more than one, and binary data reach no handler: the server logs it and answers with \`{\\"error\\": \\"...\\"}\`. Schemas that require nothing accept almost any message, so give the payloads of a channel with several receive operations a discriminator.
 "
 `;
 
@@ -1124,12 +1124,9 @@ function matchesByDiscriminator(operation, message) {
  * @param {Object} operation - An entry of receiveOperations.
  * @param {*} message - The message.
  * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
- * @returns {boolean} true when a schema accepts the message, or when no message of the operation has a payload to check it against.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
  */
 function matchesBySchema(operation, message, schemas = []) {
-  if (operation.discriminators.length === 0) {
-    return true;
-  }
   return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
 }
 
@@ -1138,6 +1135,8 @@ function matchesBySchema(operation, message, schemas = []) {
  *
  * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
  * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
  *
  * The message is routed only when exactly one operation is found. Binary data is never routed.
  *
@@ -1154,6 +1153,9 @@ function routeMessage(message, schemas = {}, operationIds) {
     matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
     if (matched.length === 0) {
       matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
     }
   }
   const matches = matched.map((operation) => operation.id);

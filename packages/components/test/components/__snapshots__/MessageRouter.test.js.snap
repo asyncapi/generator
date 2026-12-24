@@ -1,17 +1,17 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`Testing of MessageRouter function rendering render javascript module with the discriminators of every receive operation 1`] = `
+exports[`Testing of MessageRouter function render javascript module with the discriminators of every receive operation 1`] = `
 "const { validateMessage } = require('@asyncapi/keeper');
 
 // The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
 // in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
 // or null for a payload without a discriminator.
 const receiveOperations = [
-  { id: 'placeOrder', discriminators: [{ key: 'event', value: 'newOrder' }] },
-  { id: 'cancelOrder', discriminators: [null] },
-  { id: 'receivePing', discriminators: [{ key: 'event', value: 'ping' }] },
-  { id: 'receive-notice', discriminators: [null, { key: 'level', value: 1 }] },
-  { id: 'receiveHeartbeat', discriminators: [] },
+  { id: 'noMessageExamples', discriminators: [null] },
+  { id: 'oneMessageExample', discriminators: [null] },
+  { id: 'multipleExamples', discriminators: [null] },
+  { id: 'PascalCaseOperation', discriminators: [null] },
+  { id: 'receiveMarketUpdate', discriminators: [{ key: 'messageType', value: 'marketUpdate' }, null, null] },
 ];
 
 /**
@@ -102,7 +102,7 @@ function routeMessage(message, schemas = {}, operationIds) {
 module.exports = { parseMessage, routeMessage };"
 `;
 
-exports[`Testing of MessageRouter function rendering render javascript module without receive operations 1`] = `
+exports[`Testing of MessageRouter function render javascript module without receive operations 1`] = `
 "const { validateMessage } = require('@asyncapi/keeper');
 
 // The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,

@@ -68,32 +68,7 @@ Closes the WebSocket connection.
 
 ### Available Operations
 
-#### \`sendUserSignedup(payload)\`
-
-
-
-
-#### \`placeOrder(payload)\`
-
-
-
-
-#### \`cancelOrder(payload)\`
-
-
-
-
-#### \`receivePing(payload)\`
-
-
-
-
-#### \`receive-notice(payload)\`
-
-
-
-
-#### \`receiveHeartbeat(payload)\`"
+#### \`sendUserSignedup(payload)\`"
 `;
 
 exports[`Testing of Readme component render Readme with language = python 1`] = `
@@ -156,30 +131,5 @@ Closes the WebSocket connection.
 
 ### Available Operations
 
-#### \`sendUserSignedup(payload)\`
-
-
-
-
-#### \`placeOrder(payload)\`
-
-
-
-
-#### \`cancelOrder(payload)\`
-
-
-
-
-#### \`receivePing(payload)\`
-
-
-
-
-#### \`receive-notice(payload)\`
-
-
-
-
-#### \`receiveHeartbeat(payload)\`"
+#### \`sendUserSignedup(payload)\`"
 `;

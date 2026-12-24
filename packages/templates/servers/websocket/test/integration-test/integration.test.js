@@ -54,6 +54,8 @@ describe('WebSocket Servers Integration Tests', () => {
     describe('JavaScript Server', () => {
       const config = languageConfig.javascript;
 
+      // Only one server of the document is generated. The output is an npm package inside the workspaces of this
+      // repository, and a second output of the same document has the same package name, which npm refuses.
       it('generate server for the trading API', async () => {
         await generateAndVerify(
           config.template,

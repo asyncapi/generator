@@ -4,6 +4,7 @@
   "description": "AsyncAPI message payload validation library that validates messages against JSON Schema (Draft-07)",
   "scripts": {
     "build": "babel src --out-dir lib",
+    "prepublishOnly": "npm run build",
     "pretest": "npm run build",
     "test": "npm run pretest && jest --coverage",
     "lint": "eslint --max-warnings 0 --config ../../.eslintrc --ignore-path ../../.eslintignore .",

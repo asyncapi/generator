@@ -17,7 +17,7 @@ import { unsupportedLanguage } from '../../utils/ErrorHandling';
  * @returns {string} The code between the parentheses of the call.
  */
 const javascriptConnectArguments = (channel, parameters = {}) => {
-  if (channel === undefined || channel === null) {
+  if (channel === undefined) {
     return '';
   }
   const entries = Object.entries(parameters)

@@ -15,7 +15,8 @@
   "dependencies": {
     "@asyncapi/generator-components": "0.9.4",
     "@asyncapi/generator-helpers": "1.2.0",
-    "@asyncapi/generator-react-sdk": "*"
+    "@asyncapi/generator-react-sdk": "*",
+    "@asyncapi/keeper": "0.5.1"
   },
   "devDependencies": {
     "@asyncapi/parser": "^3.4.0",

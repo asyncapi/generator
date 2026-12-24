@@ -44,6 +44,7 @@
   "workspaces": [
     "apps/*",
     "packages/**",
-    "!apps/generator/templates/bakedInTemplates/**"
+    "!apps/generator/templates/bakedInTemplates/**",
+    "!packages/**/test/temp/**"
   ]
 }

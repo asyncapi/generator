@@ -1,6 +1,11 @@
 import { File } from '@asyncapi/generator-react-sdk';
 import { getInfo, getTitle, toKebabCase, toSingleLine } from '@asyncapi/generator-helpers';
 
+// Why: the generated server needs the @asyncapi/keeper that this template is released with. The package.json of the template has that version,
+// and the release updates it there, so it is read from that file. The generator runs this file from the __transpiled folder next to that
+// package.json and bundles no JSON, which is why it is a require and not an import.
+const { dependencies: templateDependencies } = require('../package.json');
+
 /**
  * Generates the package.json of the WebSocket server project.
  *
@@ -25,8 +30,7 @@ export default function ({ asyncapi }) {
       node: '>=22.1.0'
     },
     dependencies: {
-      // src/lib/schemas.js calls compileSchemasForAllOperations, which @asyncapi/keeper has from version 0.6.0.
-      '@asyncapi/keeper': '^0.6.0',
+      '@asyncapi/keeper': `^${templateDependencies['@asyncapi/keeper']}`,
       ws: '^8'
     }
   };

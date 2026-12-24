@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`Testing of SendOperationFunctions function render javascript module that exports an empty object without send operations 1`] = `
+exports[`Testing of SendOperationsModule function render javascript module that exports an empty object without send operations 1`] = `
 "const { validateMessage } = require('@asyncapi/keeper');
 
 /**
@@ -40,7 +40,7 @@ const sendOperations = {};
 module.exports = sendOperations;"
 `;
 
-exports[`Testing of SendOperationFunctions function render javascript module with one function for every send operation 1`] = `
+exports[`Testing of SendOperationsModule function render javascript module with one function for every send operation 1`] = `
 "const { validateMessage } = require('@asyncapi/keeper');
 
 /**

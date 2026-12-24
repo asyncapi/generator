@@ -169,16 +169,16 @@ A message that matches no operation, or more than one, is logged and reaches no 
 Registered processors are stored on the client instance and run in sequence
 on each message before it is sent.
 
-* [SendOperationFunctions](#SendOperationFunctions) ⇒ `JSX.Element`<br/>
+* [SendOperations](#SendOperations) ⇒ `Array.<JSX.Element>`<br/>
+  
+  Renders WebSocket send operation methods. Generates both static and instance methods for sending messages through WebSocket connections.
+
+* [SendOperationsModule](#SendOperationsModule) ⇒ `JSX.Element`<br/>
   
   Renders a module with one plain function for every send operation. Each function takes `(message, socket, schemas)`:
 it validates the message against the compiled schemas of the operation with `@asyncapi/keeper` and sends it over the given WebSocket connection.
 The module exports the functions in one object, by operation id. A client and a server render the same module:
 the static send methods that `SendOperations` renders for a JavaScript client call these functions.
-
-* [SendOperations](#SendOperations) ⇒ `Array.<JSX.Element>`<br/>
-  
-  Renders WebSocket send operation methods. Generates both static and instance methods for sending messages through WebSocket connections.
 
 * [createError](#createError) ⇒ `Error`<br/>
   
@@ -1695,51 +1695,6 @@ renderRegisterOutgoingProcessor();
 
 
 
-<a name="SendOperationFunctions"></a>
-### SendOperationFunctions()
-Renders a module with one plain function for every send operation. Each function takes &#x60;(message, socket, schemas)&#x60;:
-it validates the message against the compiled schemas of the operation with &#x60;@asyncapi/keeper&#x60; and sends it over the given WebSocket connection.
-The module exports the functions in one object, by operation id. A client and a server render the same module:
-the static send methods that &#x60;SendOperations&#x60; renders for a JavaScript client call these functions.
-
-
-**Parameters**
-
-| Name | Type | Description |
-|------|------|-------------|
-| props | `Object` | Component props. |
-| props.language | `Language` | The target programming language. |
-| props.sendOperations | `Array.<Object>` | Array of send operations from AsyncAPI document. Without any, the module exports an empty object. |
-
-
-
-**Returns**
-
-- `JSX.Element` - A Text component that contains the whole module.
-
-
-
-**Example**
-
-```js
-import { File } from "@asyncapi/generator-react-sdk";
-import { SendOperationFunctions } from "@asyncapi/generator-components";
-
-// A template file that generates sendOperations.js.
-export default function ({ asyncapi }) {
-  return (
-    <File name="sendOperations.js">
-      <SendOperationFunctions
-        language="javascript"
-        sendOperations={asyncapi.operations().filterBySend()}
-      />
-    </File>
-  );
-}
-```
-
-
-
 <a name="SendOperations"></a>
 ### SendOperations()
 Renders WebSocket send operation methods. Generates both static and instance methods for sending messages through WebSocket connections.
@@ -1791,6 +1746,51 @@ async function renderSendOperations(){
 }
 
 renderSendOperations().catch(console.error);
+```
+
+
+
+<a name="SendOperationsModule"></a>
+### SendOperationsModule()
+Renders a module with one plain function for every send operation. Each function takes &#x60;(message, socket, schemas)&#x60;:
+it validates the message against the compiled schemas of the operation with &#x60;@asyncapi/keeper&#x60; and sends it over the given WebSocket connection.
+The module exports the functions in one object, by operation id. A client and a server render the same module:
+the static send methods that &#x60;SendOperations&#x60; renders for a JavaScript client call these functions.
+
+
+**Parameters**
+
+| Name | Type | Description |
+|------|------|-------------|
+| props | `Object` | Component props. |
+| props.language | `Language` | The target programming language. |
+| props.sendOperations | `Array.<Object>` | Array of send operations from AsyncAPI document. Without any, the module exports an empty object. |
+
+
+
+**Returns**
+
+- `JSX.Element` - A Text component that contains the whole module.
+
+
+
+**Example**
+
+```js
+import { File } from "@asyncapi/generator-react-sdk";
+import { SendOperationsModule } from "@asyncapi/generator-components";
+
+// A template file that generates sendOperations.js.
+export default function ({ asyncapi }) {
+  return (
+    <File name="sendOperations.js">
+      <SendOperationsModule
+        language="javascript"
+        sendOperations={asyncapi.operations().filterBySend()}
+      />
+    </File>
+  );
+}
 ```
 
 

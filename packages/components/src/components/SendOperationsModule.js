@@ -12,7 +12,7 @@ import { invalidOperation, unsupportedLanguage } from '../utils/ErrorHandling';
  *
  * @type {Record<Language, function(string[]): string>}
  */
-const sendOperationFunctionsConfig = {
+const sendOperationsModuleConfig = {
   javascript: (operationIds) => {
     const functions = operationIds.map((operationId) => {
       // The id goes into a block comment on one line, and can't end the comment.
@@ -88,13 +88,13 @@ module.exports = sendOperations;`;
  *
  * @example
  * import { File } from "@asyncapi/generator-react-sdk";
- * import { SendOperationFunctions } from "@asyncapi/generator-components";
+ * import { SendOperationsModule } from "@asyncapi/generator-components";
  *
  * // A template file that generates sendOperations.js.
  * export default function ({ asyncapi }) {
  *   return (
  *     <File name="sendOperations.js">
- *       <SendOperationFunctions
+ *       <SendOperationsModule
  *         language="javascript"
  *         sendOperations={asyncapi.operations().filterBySend()}
  *       />
@@ -102,8 +102,8 @@ module.exports = sendOperations;`;
  *   );
  * }
  */
-export function SendOperationFunctions({ language, sendOperations = [] }) {
-  const supportedLanguages = Object.keys(sendOperationFunctionsConfig);
+export function SendOperationsModule({ language, sendOperations = [] }) {
+  const supportedLanguages = Object.keys(sendOperationsModuleConfig);
 
   if (!supportedLanguages.includes(language)) {
     throw unsupportedLanguage(language, supportedLanguages);
@@ -119,7 +119,7 @@ export function SendOperationFunctions({ language, sendOperations = [] }) {
 
   return (
     <Text>
-      {sendOperationFunctionsConfig[language](operationIds)}
+      {sendOperationsModuleConfig[language](operationIds)}
     </Text>
   );
 }

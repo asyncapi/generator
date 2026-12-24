@@ -181,7 +181,7 @@ export function MessageRouter({ language, receiveOperations = [] }) {
     throw unsupportedLanguage(language, supportedLanguages);
   }
 
-  // A null list is treated as an empty one, as SendOperationFunctions does.
+  // A null list is treated as an empty one, as SendOperationsModule does.
   const operations = (receiveOperations || []).map((operation) => {
     if (!operation || typeof operation.id !== 'function' || !operation.id()) {
       throw invalidOperation();

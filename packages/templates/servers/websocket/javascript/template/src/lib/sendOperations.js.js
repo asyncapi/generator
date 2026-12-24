@@ -1,6 +1,6 @@
 import { File } from '@asyncapi/generator-react-sdk';
 import { getServer, getServerChannels } from '@asyncapi/generator-helpers';
-import { SendOperationFunctions } from '@asyncapi/generator-components';
+import { SendOperationsModule } from '@asyncapi/generator-components';
 
 /**
  * Generates src/lib/sendOperations.js, the module with one function for every send operation that validates a message and sends it.
@@ -18,7 +18,7 @@ export default function ({ asyncapi, params }) {
 
   return (
     <File name="sendOperations.js">
-      <SendOperationFunctions language="javascript" sendOperations={sendOperations} />
+      <SendOperationsModule language="javascript" sendOperations={sendOperations} />
     </File>
   );
 }

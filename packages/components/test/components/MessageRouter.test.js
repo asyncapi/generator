@@ -5,7 +5,7 @@ import { MessageRouter } from '../../src/index';
 import { loadMessageRouter } from '../utils/loadMessageRouter';
 
 const parser = new Parser();
-const asyncapiPath = path.resolve(__dirname, '../__fixtures__/asyncapi-receive-operations.yml');
+const asyncapiPath = path.resolve(__dirname, '../__fixtures__/asyncapi-v3.yml');
 
 // An operation id that is not a valid identifier.
 const noticeOperation = 'receive-notice';

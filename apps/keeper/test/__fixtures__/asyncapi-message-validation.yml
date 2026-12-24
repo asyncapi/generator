@@ -3,7 +3,7 @@ asyncapi: 3.0.0
 info:
   title: WebSocket Client
   version: 1.0.0
-  description: A simple WebSocket API that connects to the server. It demonstrates how messages are sent by the client.
+  description: A simple WebSocket API that connects to the server. It demonstrates how messages are sent and received by the client.
 
 channels:
   hello:
@@ -11,6 +11,10 @@ channels:
     messages:
       hello:
         $ref: '#/components/messages/hello'
+      status:
+        $ref: '#/components/messages/status'
+      ping:
+        $ref: '#/components/messages/ping'
 
 operations:
   sendHelloMessage:
@@ -20,6 +24,27 @@ operations:
       $ref: '#/channels/hello'
     messages:
       - $ref: '#/channels/hello/messages/hello'
+  receiveHelloMessage:
+    summary: Receive a hello message from the server.
+    action: receive
+    channel:
+      $ref: '#/channels/hello'
+    messages:
+      - $ref: '#/channels/hello/messages/hello'
+  receiveStatus:
+    summary: Receive the status of the server.
+    action: receive
+    channel:
+      $ref: '#/channels/hello'
+    messages:
+      - $ref: '#/channels/hello/messages/status'
+  receivePing:
+    summary: Receive a ping, which has no payload.
+    action: receive
+    channel:
+      $ref: '#/channels/hello'
+    messages:
+      - $ref: '#/channels/hello/messages/ping'
 
 components:
   messages:
@@ -36,3 +61,14 @@ components:
             description: Unique identifier for the message
         required:
           - content
+    status:
+      payload:
+        $id: https://example.com/schemas/status.json
+        type: object
+        properties:
+          online:
+            type: boolean
+        required:
+          - online
+    ping:
+      summary: A message without a payload.

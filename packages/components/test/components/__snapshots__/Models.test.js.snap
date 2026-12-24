@@ -30,6 +30,84 @@ exports[`Integration Tests for models function falls back to PascalCase if inval
   @additional_properties.setter
   def additional_properties(self, additional_properties: dict[str, Any]):
     self._additional_properties = additional_properties
+class AnonymousSchema3: 
+  def __init__(self, input: Dict):
+    self._event: str = 'newOrder'
+    self._symbol: str = input['symbol']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def symbol(self) -> str:
+    return self._symbol
+  @symbol.setter
+  def symbol(self, symbol: str):
+    self._symbol = symbol
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema6: 
+  def __init__(self, input: Dict):
+    self._order_id: int = input['order_id']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def order_id(self) -> int:
+    return self._order_id
+  @order_id.setter
+  def order_id(self, order_id: int):
+    self._order_id = order_id
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema8: 
+  def __init__(self, input: Dict):
+    self._event: str = 'ping'
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema11: 
+  def __init__(self, input: Dict):
+    self._level: int = undefined
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def level(self) -> int:
+    return self._level
+  @level.setter
+  def level(self, level: int):
+    self._level = level
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
 "
 `;
 
@@ -56,6 +134,84 @@ exports[`Integration Tests for models function falls back to python if invalid l
   @email.setter
   def email(self, email: str):
     self._email = email
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema3: 
+  def __init__(self, input: Dict):
+    self._event: str = 'newOrder'
+    self._symbol: str = input['symbol']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def symbol(self) -> str:
+    return self._symbol
+  @symbol.setter
+  def symbol(self, symbol: str):
+    self._symbol = symbol
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema6: 
+  def __init__(self, input: Dict):
+    self._order_id: int = input['order_id']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def order_id(self) -> int:
+    return self._order_id
+  @order_id.setter
+  def order_id(self, order_id: int):
+    self._order_id = order_id
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema8: 
+  def __init__(self, input: Dict):
+    self._event: str = 'ping'
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema11: 
+  def __init__(self, input: Dict):
+    self._level: int = undefined
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def level(self) -> int:
+    return self._level
+  @level.setter
+  def level(self, level: int):
+    self._level = level
 
   @property
   def additional_properties(self) -> dict[str, Any]:
@@ -90,6 +246,74 @@ exports[`Integration Tests for models function renders Csharp models 1`] = `
     get { return additionalProperties; }
     set { this.additionalProperties = value; }
   }
+}public partial class AnonymousSchema_3
+{
+  private const string reservedEvent = \\"newOrder\\";
+  private string symbol;
+  private Dictionary<string, dynamic>? additionalProperties;
+
+  public string ReservedEvent 
+  {
+    get { return reservedEvent; }
+  }
+
+  public string Symbol 
+  {
+    get { return symbol; }
+    set { this.symbol = value; }
+  }
+
+  public Dictionary<string, dynamic>? AdditionalProperties 
+  {
+    get { return additionalProperties; }
+    set { this.additionalProperties = value; }
+  }
+}public partial class AnonymousSchema_6
+{
+  private int orderId;
+  private Dictionary<string, dynamic>? additionalProperties;
+
+  public int OrderId 
+  {
+    get { return orderId; }
+    set { this.orderId = value; }
+  }
+
+  public Dictionary<string, dynamic>? AdditionalProperties 
+  {
+    get { return additionalProperties; }
+    set { this.additionalProperties = value; }
+  }
+}public partial class AnonymousSchema_8
+{
+  private const string? reservedEvent = \\"ping\\";
+  private Dictionary<string, dynamic>? additionalProperties;
+
+  public string? ReservedEvent 
+  {
+    get { return reservedEvent; }
+  }
+
+  public Dictionary<string, dynamic>? AdditionalProperties 
+  {
+    get { return additionalProperties; }
+    set { this.additionalProperties = value; }
+  }
+}public partial class AnonymousSchema_11
+{
+  private const int? level = undefined;
+  private Dictionary<string, dynamic>? additionalProperties;
+
+  public int? Level 
+  {
+    get { return level; }
+  }
+
+  public Dictionary<string, dynamic>? AdditionalProperties 
+  {
+    get { return additionalProperties; }
+    set { this.additionalProperties = value; }
+  }
 }"
 `;
 
@@ -104,6 +328,44 @@ exports[`Integration Tests for models function renders Java models 1`] = `
 
   public String getEmail() { return this.email; }
   public void setEmail(String email) { this.email = email; }
+
+  public Map<String, Object> getAdditionalProperties() { return this.additionalProperties; }
+  public void setAdditionalProperties(Map<String, Object> additionalProperties) { this.additionalProperties = additionalProperties; }
+}public class AnonymousSchema_3 {
+  private final String event = \\"newOrder\\";
+  private String symbol;
+  private Map<String, Object> additionalProperties;
+
+  public String getEvent() { return this.event; }
+
+  public String getSymbol() { return this.symbol; }
+  public void setSymbol(String symbol) { this.symbol = symbol; }
+
+  public Map<String, Object> getAdditionalProperties() { return this.additionalProperties; }
+  public void setAdditionalProperties(Map<String, Object> additionalProperties) { this.additionalProperties = additionalProperties; }
+}public class AnonymousSchema_6 {
+  private int orderId;
+  private Map<String, Object> additionalProperties;
+
+  public int getOrderId() { return this.orderId; }
+  public void setOrderId(int orderId) { this.orderId = orderId; }
+
+  public Map<String, Object> getAdditionalProperties() { return this.additionalProperties; }
+  public void setAdditionalProperties(Map<String, Object> additionalProperties) { this.additionalProperties = additionalProperties; }
+}public class AnonymousSchema_8 {
+  private final String event = \\"ping\\";
+  private Map<String, Object> additionalProperties;
+
+  public String getEvent() { return this.event; }
+
+  public Map<String, Object> getAdditionalProperties() { return this.additionalProperties; }
+  public void setAdditionalProperties(Map<String, Object> additionalProperties) { this.additionalProperties = additionalProperties; }
+}public class AnonymousSchema_11 {
+  private Integer level;
+  private Map<String, Object> additionalProperties;
+
+  public Integer getLevel() { return this.level; }
+  public void setLevel(Integer level) { this.level = level; }
 
   public Map<String, Object> getAdditionalProperties() { return this.additionalProperties; }
   public void setAdditionalProperties(Map<String, Object> additionalProperties) { this.additionalProperties = additionalProperties; }
@@ -139,6 +401,84 @@ exports[`Integration Tests for models function renders default as Python models 
     return self._additional_properties
   @additional_properties.setter
   def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema3: 
+  def __init__(self, input: Dict):
+    self._event: str = 'newOrder'
+    self._symbol: str = input['symbol']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def symbol(self) -> str:
+    return self._symbol
+  @symbol.setter
+  def symbol(self, symbol: str):
+    self._symbol = symbol
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema6: 
+  def __init__(self, input: Dict):
+    self._order_id: int = input['order_id']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def order_id(self) -> int:
+    return self._order_id
+  @order_id.setter
+  def order_id(self, order_id: int):
+    self._order_id = order_id
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema8: 
+  def __init__(self, input: Dict):
+    self._event: str = 'ping'
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema11: 
+  def __init__(self, input: Dict):
+    self._level: int = undefined
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def level(self) -> int:
+    return self._level
+  @level.setter
+  def level(self, level: int):
+    self._level = level
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
     self._additional_properties = additional_properties"
 `;
 
@@ -165,6 +505,84 @@ exports[`Integration Tests for models function renders models with camelCase for
   @email.setter
   def email(self, email: str):
     self._email = email
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema3: 
+  def __init__(self, input: Dict):
+    self._event: str = 'newOrder'
+    self._symbol: str = input['symbol']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def symbol(self) -> str:
+    return self._symbol
+  @symbol.setter
+  def symbol(self, symbol: str):
+    self._symbol = symbol
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema6: 
+  def __init__(self, input: Dict):
+    self._order_id: int = input['order_id']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def order_id(self) -> int:
+    return self._order_id
+  @order_id.setter
+  def order_id(self, order_id: int):
+    self._order_id = order_id
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema8: 
+  def __init__(self, input: Dict):
+    self._event: str = 'ping'
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema11: 
+  def __init__(self, input: Dict):
+    self._level: int = undefined
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def level(self) -> int:
+    return self._level
+  @level.setter
+  def level(self, level: int):
+    self._level = level
 
   @property
   def additional_properties(self) -> dict[str, Any]:
@@ -205,6 +623,84 @@ exports[`Integration Tests for models function uses constraints when provided 1`
   @additional_properties.setter
   def additional_properties(self, additional_properties: dict[str, Any]):
     self._additional_properties = additional_properties
+class AnonymousSchema3: 
+  def __init__(self, input: Dict):
+    self._event: str = 'newOrder'
+    self._symbol: str = input['symbol']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def symbol(self) -> str:
+    return self._symbol
+  @symbol.setter
+  def symbol(self, symbol: str):
+    self._symbol = symbol
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema6: 
+  def __init__(self, input: Dict):
+    self._order_id: int = input['order_id']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def order_id(self) -> int:
+    return self._order_id
+  @order_id.setter
+  def order_id(self, order_id: int):
+    self._order_id = order_id
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema8: 
+  def __init__(self, input: Dict):
+    self._event: str = 'ping'
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema11: 
+  def __init__(self, input: Dict):
+    self._level: int = undefined
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def level(self) -> int:
+    return self._level
+  @level.setter
+  def level(self, level: int):
+    self._level = level
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
 "
 `;
 
@@ -231,6 +727,84 @@ exports[`Integration Tests for models function uses presets when provided 1`] = 
   @email.setter
   def email(self, email: str):
     self._email = email
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema3: 
+  def __init__(self, input: Dict):
+    self._event: str = 'newOrder'
+    self._symbol: str = input['symbol']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def symbol(self) -> str:
+    return self._symbol
+  @symbol.setter
+  def symbol(self, symbol: str):
+    self._symbol = symbol
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema6: 
+  def __init__(self, input: Dict):
+    self._order_id: int = input['order_id']
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def order_id(self) -> int:
+    return self._order_id
+  @order_id.setter
+  def order_id(self, order_id: int):
+    self._order_id = order_id
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema8: 
+  def __init__(self, input: Dict):
+    self._event: str = 'ping'
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def event(self) -> str:
+    return self._event
+
+  @property
+  def additional_properties(self) -> dict[str, Any]:
+    return self._additional_properties
+  @additional_properties.setter
+  def additional_properties(self, additional_properties: dict[str, Any]):
+    self._additional_properties = additional_properties
+class AnonymousSchema11: 
+  def __init__(self, input: Dict):
+    self._level: int = undefined
+    if 'additional_properties' in input:
+      self._additional_properties: dict[str, Any] = input['additional_properties']
+
+  @property
+  def level(self) -> int:
+    return self._level
+  @level.setter
+  def level(self, level: int):
+    self._level = level
 
   @property
   def additional_properties(self) -> dict[str, Any]:

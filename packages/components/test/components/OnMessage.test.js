@@ -5,7 +5,7 @@ import { OnMessage } from '../../src/index';
 import { loadMessageRouter } from '../utils/loadMessageRouter';
 
 const parser = new Parser();
-const asyncapiPath = path.resolve(__dirname, '../__fixtures__/asyncapi-receive-operations.yml');
+const asyncapiPath = path.resolve(__dirname, '../__fixtures__/asyncapi-v3.yml');
 
 const pingText = '{"event":"ping"}';
 const cancelText = '{"orderId":1}';

@@ -10,7 +10,6 @@ import {
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, '../test/__fixtures__/asyncapi-message-validation.yml');
-const asyncapi_v3_path_send_receive = path.resolve(__dirname, '../test/__fixtures__/asyncapi-send-receive.yml');
 
 // Single helper function that can be used differently
 async function parseAsyncAPIFile() {
@@ -141,13 +140,13 @@ describe('Integration Tests for message validation module', () => {
     let compiledSchemas;
 
     beforeAll(async () => {
-      compiledSchemas = await compileSchemasForAllOperations(asyncapi_v3_path_send_receive);
+      compiledSchemas = await compileSchemasForAllOperations(asyncapi_v3_path);
     });
 
     test('should return the compiled schemas of every send and receive operation by operation id', () => {
-      expect(Object.keys(compiledSchemas)).toEqual(['sendChatMessage', 'receiveChatMessage', 'receiveStatus', 'receivePing']);
-      expect(compiledSchemas.sendChatMessage).toHaveLength(1);
-      expect(compiledSchemas.receiveChatMessage).toHaveLength(1);
+      expect(Object.keys(compiledSchemas)).toEqual(['sendHelloMessage', 'receiveHelloMessage', 'receiveStatus', 'receivePing']);
+      expect(compiledSchemas.sendHelloMessage).toHaveLength(1);
+      expect(compiledSchemas.receiveHelloMessage).toHaveLength(1);
       expect(compiledSchemas.receiveStatus).toHaveLength(1);
       Object.values(compiledSchemas).flat().forEach((compiledSchema) => {
         expect(typeof compiledSchema).toBe('function');
@@ -159,9 +158,9 @@ describe('Integration Tests for message validation module', () => {
     });
 
     test('should validate messages with the compiled schema of a send operation', () => {
-      const [compiledSchema] = compiledSchemas.sendChatMessage;
-      expect(validateMessage(compiledSchema, { text: 'hello' }).isValid).toBe(true);
-      const result = validateMessage(compiledSchema, { sentAt: 1 });
+      const [compiledSchema] = compiledSchemas.sendHelloMessage;
+      expect(validateMessage(compiledSchema, { content: 'hello' }).isValid).toBe(true);
+      const result = validateMessage(compiledSchema, { messageId: 1 });
       expect(result.isValid).toBe(false);
       expect(result.validationErrors.length).toBeGreaterThan(0);
     });
@@ -173,13 +172,13 @@ describe('Integration Tests for message validation module', () => {
     });
 
     test('should compile a message shared by two operations once', () => {
-      expect(compiledSchemas.receiveChatMessage[0]).toBe(compiledSchemas.sendChatMessage[0]);
+      expect(compiledSchemas.receiveHelloMessage[0]).toBe(compiledSchemas.sendHelloMessage[0]);
     });
 
     test('should compile the same document again when its schemas have an $id', async () => {
-      const compiledAgain = await compileSchemasForAllOperations(asyncapi_v3_path_send_receive);
+      const compiledAgain = await compileSchemasForAllOperations(asyncapi_v3_path);
       expect(Object.keys(compiledAgain)).toEqual(Object.keys(compiledSchemas));
-      expect(validateMessage(compiledAgain.sendChatMessage[0], { text: 'hello' }).isValid).toBe(true);
+      expect(validateMessage(compiledAgain.receiveStatus[0], { online: true }).isValid).toBe(true);
     });
 
     test('should throw error for invalid asyncapiFilepath', async () => {

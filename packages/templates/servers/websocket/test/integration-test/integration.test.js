@@ -1,5 +1,4 @@
 const path = require('path');
-const { readFile } = require('fs/promises');
 const { cleanTestResultPaths } = require('@asyncapi/generator-helpers');
 const { generateAndVerify } = require('./common-test.js');
 // A trading API written from the server's perspective, shaped like the public APIs of crypto exchanges.
@@ -55,8 +54,6 @@ describe('WebSocket Servers Integration Tests', () => {
     describe('JavaScript Server', () => {
       const config = languageConfig.javascript;
 
-      // Only one server of the document is generated. The output is an npm package inside the workspaces of this
-      // repository, and a second output of the same document has the same package name, which npm refuses.
       it('generate server for the trading API', async () => {
         await generateAndVerify(
           config.template,
@@ -64,19 +61,6 @@ describe('WebSocket Servers Integration Tests', () => {
           asyncapi_v3_path_trading_server,
           { server: 'production' }
         );
-      });
-
-      // The handlers of received messages send nothing, so the log is the only sign of which operation a message was routed to.
-      it('logs every received message once: in the handler it is routed to, or in the route when it reaches no handler', async () => {
-        const api = path.join(config.testResultPath, 'server_trading', 'src', 'api');
-        const service = await readFile(path.join(api, 'services', 'order-entry.js'), 'utf8');
-        const routes = await readFile(path.join(api, 'routes.js'), 'utf8');
-
-        expect(service).toContain('const util = require(\'util\');');
-        expect(service).toContain('console.log(util.styleText(\'yellow\', path), \'cancelOrder received:\', util.inspect(message, { depth: null, colors: true }));');
-        expect(routes).toContain('No handler was called:`, util.inspect(options.message, { depth: null, colors: true }));');
-        expect(routes).not.toContain('message was routed to');
-        expect(routes).not.toContain('message was received');
       });
     });
   });

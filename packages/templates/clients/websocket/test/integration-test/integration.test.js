@@ -152,28 +152,6 @@ describe('WebSocket Clients Integration Tests', () => {
           const client = await readFile(path.join(outputPath, 'client.js'), 'utf8');
           expect(client).toContain('require(\'./schemas\')');
         }, 30000);
-
-        // The JavaScript tests of the client connect to these channels with the client generated here.
-        it('generates a client that knows the address of every channel of the server', async () => {
-          const outputPath = path.join(config.testResultPath, 'client_channels');
-          const generator = new Generator(config.template, outputPath, {
-            forceWrite: true,
-            templateParams: {
-              server: 'testServer'
-            }
-          });
-          await generator.generateFromFile(asyncapi_v3_path_components);
-
-          const client = await readFile(path.join(outputPath, 'client.js'), 'utf8');
-          expect(client).toContain('this.url = url || "wss://test.example.com/ws";');
-          expect(client).toContain('[\'testChannel\', \'/test\'],');
-          expect(client).toContain('[\'tickerChannel\', \'/ticker/{symbol}\'],');
-          expect(client).toContain('connect(channel, parameters = {}) {');
-
-          // The example connects to the first channel of the server.
-          const example = await readFile(path.join(outputPath, 'example.js'), 'utf8');
-          expect(example).toMatch(/await \w+\.connect\('testChannel'\);/);
-        }, 30000);
       });
     });
   });

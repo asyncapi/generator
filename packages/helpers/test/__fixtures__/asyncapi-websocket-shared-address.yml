@@ -1,0 +1,124 @@
+asyncapi: 3.0.0
+info:
+  title: Shared Address
+  version: 1.0.0
+servers:
+  production:
+    host: example.com
+    pathname: /v2
+    protocol: wss
+channels:
+  ping:
+    address: /
+    messages:
+      ping:
+        payload:
+          type: object
+  heartbeat:
+    address: /
+    messages:
+      heartbeat:
+        payload:
+          type: object
+  orders:
+    address: orders
+    messages:
+      newOrder:
+        payload:
+          type: object
+  roomEvents:
+    address: rooms/{symbol}/{room}/{side}/{room-id}
+    parameters:
+      symbol:
+        $ref: '#/components/parameters/symbol'
+      room:
+        $ref: '#/components/parameters/room'
+      side:
+        $ref: '#/components/parameters/side'
+      room-id:
+        $ref: '#/components/parameters/roomId'
+    messages:
+      roomEvent:
+        payload:
+          type: object
+  roomCommands:
+    address: rooms/{symbol}/{room}/{side}/{room-id}
+    parameters:
+      symbol:
+        $ref: '#/components/parameters/symbol'
+      room:
+        $ref: '#/components/parameters/room'
+      side:
+        $ref: '#/components/parameters/side'
+      room-id:
+        $ref: '#/components/parameters/roomId'
+    messages:
+      roomCommand:
+        payload:
+          type: object
+operations:
+  receivePing:
+    action: receive
+    channel:
+      $ref: '#/channels/ping'
+    messages:
+      - $ref: '#/channels/ping/messages/ping'
+  receiveHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/heartbeat'
+    messages:
+      - $ref: '#/channels/heartbeat/messages/heartbeat'
+  placeOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orders'
+    messages:
+      - $ref: '#/channels/orders/messages/newOrder'
+  sendPong:
+    action: send
+    channel:
+      $ref: '#/channels/ping'
+    messages:
+      - $ref: '#/channels/ping/messages/ping'
+  sendHeartbeatAck:
+    action: send
+    channel:
+      $ref: '#/channels/heartbeat'
+    messages:
+      - $ref: '#/channels/heartbeat/messages/heartbeat'
+  publishRoomEvent:
+    action: send
+    channel:
+      $ref: '#/channels/roomEvents'
+    messages:
+      - $ref: '#/channels/roomEvents/messages/roomEvent'
+  receiveRoomCommand:
+    action: receive
+    channel:
+      $ref: '#/channels/roomCommands'
+    messages:
+      - $ref: '#/channels/roomCommands/messages/roomCommand'
+components:
+  parameters:
+    # One parameter for each fallback of getParameterExampleValue. The values differ, so a wrong order of the fallbacks fails.
+    symbol:
+      default: btcusd
+      examples:
+        - ethusd
+      enum:
+        - solusd
+        - ethusd
+        - btcusd
+    room:
+      examples:
+        - lobby
+      enum:
+        - general
+        - lobby
+    side:
+      enum:
+        - buy
+        - sell
+    roomId:
+      description: Has no default, examples or enum.

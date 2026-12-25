@@ -1,0 +1,203 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`Testing of MessageRouter function render javascript module with the discriminators of every receive operation 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'noMessageExamples', discriminators: [null] },
+  { id: 'oneMessageExample', discriminators: [null] },
+  { id: 'multipleExamples', discriminators: [null] },
+  { id: 'PascalCaseOperation', discriminators: [null] },
+  { id: 'receiveMarketUpdate', discriminators: [{ key: 'messageType', value: 'marketUpdate' }, null, null] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };"
+`;
+
+exports[`Testing of MessageRouter function render javascript module without receive operations 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };"
+`;

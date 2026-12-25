@@ -1,0 +1,1742 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: .dockerignore 1`] = `
+"node_modules
+npm-debug.log
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: .editorconfig 1`] = `
+"root = true
+
+[*]
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: .gitignore 1`] = `
+"node_modules
+.DS_Store
+npm-debug.log
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: Dockerfile 1`] = `
+"FROM node:24-alpine
+
+# Create app directory
+RUN mkdir -p /usr/src/app
+WORKDIR /usr/src/app
+
+# Install app dependencies
+COPY package.json /usr/src/app/
+RUN npm install --omit=dev
+
+# Copy app source
+COPY . /usr/src/app
+
+CMD [ \\"npm\\", \\"start\\" ]
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: README.md 1`] = `
+"# Harbor Trading WebSocket API
+
+Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.
+
+The path a client connects to selects the channel. Two health channels share \`/health\`, so one connection carries both.
+
+## Run the server
+
+\`\`\`
+npm install
+npm start
+\`\`\`
+
+The port is set in \`src/lib/config.js\`. Set the \`PORT\` environment variable to use another one.
+
+## Try it
+
+With the server running, in a second terminal:
+
+\`\`\`
+npm run example
+\`\`\`
+
+\`example.js\` connects to the first channel and sends one message for every operation the server receives on it. Then type a message and press Enter to send it: the example prints what the server sends. Press Ctrl+C to quit.
+
+To connect to another channel, pass its path, with or without the leading slash: \`npm run example -- <channel>\`.
+
+## Add your logic
+
+The handlers are in \`src/api/services/\`, one file per channel: add your own code to them.
+
+A handler that runs when a client connects sends the example message that the AsyncAPI document has for its operation, with the function of the operation in \`src/lib/sendOperations.js\`. The function checks the message against the schemas of the operation and sends it only when one of them accepts it; a message that none accepts throws an error. An operation without an example in the document sends nothing until you add a message.
+
+A handler of a received message logs the message with the name of its operation and sends nothing: replace the log with your own code. To answer a client, send a message from the handler as the handlers that run on connect do.
+
+A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
+
+A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
+
+A message doesn't say which operation it belongs to, so the server finds it with \`src/lib/messageRouter.js\` and calls only the handler of that operation. A payload with a discriminator in the AsyncAPI document (\`discriminator: <property>\` and a \`const\` on that property) gets the messages that have that value. A message without one goes to the operation whose schema accepts it, when that is exactly one operation of the channel. An operation whose messages have no payload has no schema, so it gets a message only when no schema of the channel accepts it. A message that matches no operation, or more than one, and binary data reach no handler: the server logs it and answers with \`{\\"error\\": \\"...\\"}\`. Schemas that require nothing accept almost any message, so give the payloads of a channel with several receive operations a discriminator.
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: asyncapi.yaml 1`] = `
+"asyncapi: 3.0.0
+info:
+  title: Harbor Trading WebSocket API
+  version: 2.3.0
+  description: >
+    Real-time market data and order entry for the Harbor exchange, described
+    from the perspective of the server.
+
+
+    The path a client connects to selects the channel. Two health channels share
+    \`/health\`, so one connection carries both.
+defaultContentType: application/json
+servers:
+  production:
+    host: ws.harbor.example.com
+    pathname: /{apiVersion}
+    protocol: wss
+    description: Production environment.
+    variables:
+      apiVersion:
+        description: The version of the API in the path of every channel.
+        default: v2
+    security:
+      - type: httpApiKey
+        name: X-API-Key
+        in: header
+        description: API key of the account, sent in the handshake request.
+  sandbox:
+    host: sandbox.harbor.example.com:8443
+    protocol: wss
+    description: Sandbox environment with test funds.
+channels:
+  systemStatus:
+    address: /status
+    description: Status of the exchange. The server only sends on this channel.
+    messages:
+      systemStatus:
+        payload:
+          type: object
+          properties:
+            status:
+              type: string
+              enum:
+                - online
+                - maintenance
+                - cancel_only
+            version:
+              type: string
+        examples:
+          - name: online
+            payload:
+              status: online
+              version: 2.3.0
+  marketData:
+    address: /marketdata/{symbol}
+    description: Order book and trades of one symbol.
+    parameters:
+      symbol:
+        description: >-
+          Symbols are written as CCY1CCY2, where prices are in CCY2 and
+          quantities are in CCY1.
+        enum:
+          - btcusd
+          - ethusd
+          - ethbtc
+    messages:
+      bookSnapshot:
+        payload:
+          type: object
+          properties:
+            bids:
+              type: array
+              items:
+                type: object
+                properties:
+                  price:
+                    type: string
+                  quantity:
+                    type: string
+            asks:
+              type: array
+              items:
+                type: object
+                properties:
+                  price:
+                    type: string
+                  quantity:
+                    type: string
+        examples:
+          - name: oneLevelEachSide
+            payload:
+              bids:
+                - price: '54350.40'
+                  quantity: '0.5'
+              asks:
+                - price: '54351.10'
+                  quantity: '1.2'
+      trade:
+        payload:
+          type: object
+          properties:
+            tradeId:
+              type: integer
+            price:
+              type: string
+            quantity:
+              type: string
+        examples:
+          - name: lastTrade
+            payload:
+              tradeId: 880231
+              price: '54350.40'
+              quantity: '0.25'
+      subscription:
+        payload:
+          type: object
+          required:
+            - event
+            - feed
+          properties:
+            event:
+              type: string
+              enum:
+                - subscribe
+                - unsubscribe
+            reqid:
+              type: integer
+              description: Identifier chosen by the client, repeated in the answer.
+            feed:
+              type: string
+              enum:
+                - book
+                - trades
+              default: book
+              description: The feed of the symbol to start or stop.
+        examples:
+          - name: subscribeToTrades
+            payload:
+              event: subscribe
+              reqid: 1
+              feed: trades
+    bindings:
+      ws:
+        bindingVersion: 0.1.0
+        query:
+          type: object
+          properties:
+            depth:
+              type: integer
+              default: 10
+              description: Number of price levels on each side of the book.
+  orderEntry:
+    address: /orders
+    description: Places and cancels orders, and reports what happened to them.
+    messages:
+      newOrder:
+        payload:
+          type: object
+          discriminator: event
+          required:
+            - event
+            - symbol
+            - side
+            - quantity
+          properties:
+            event:
+              type: string
+              const: newOrder
+            clientOrderId:
+              type: string
+              description: |
+                Identifier chosen by the client.
+                It must be unique among the open orders of the account.
+            symbol:
+              type: string
+            side:
+              type: string
+              enum:
+                - buy
+                - sell
+            type:
+              type: string
+              enum:
+                - limit
+                - market
+              default: limit
+            quantity:
+              type: string
+              description: Quantity to trade, as a decimal string.
+            price:
+              type: string
+              description: Limit price. Required for a limit order.
+            postOnly:
+              type: boolean
+              default: false
+              description: Reject the order when it would trade immediately.
+            stop:
+              type: object
+              description: Turns the order into a stop order.
+              properties:
+                triggerPrice:
+                  type: string
+                  description: Price that activates the order.
+                trailingOffset:
+                  type: number
+                  default: 0.5
+                  description: >-
+                    Distance between the trigger price and the market price, in
+                    percent.
+        examples:
+          - name: limitBuy
+            payload:
+              event: newOrder
+              clientOrderId: my-order-1
+              symbol: btcusd
+              side: buy
+              type: limit
+              quantity: '0.5'
+              price: '54350.40'
+      cancelOrder:
+        payload:
+          description: >-
+            An order is identified either by the identifier of the exchange or
+            by the one the client chose.
+          oneOf:
+            - type: object
+              required:
+                - orderId
+              properties:
+                orderId:
+                  type: integer
+            - type: object
+              required:
+                - clientOrderId
+              properties:
+                clientOrderId:
+                  type: string
+        examples:
+          - payload:
+              orderId: 1029384756
+      executionReport:
+        payload:
+          type: object
+          properties:
+            orderId:
+              type: integer
+            status:
+              type: string
+              enum:
+                - accepted
+                - filled
+                - cancelled
+                - rejected
+            filledQuantity:
+              type: string
+        examples:
+          - name: accepted
+            payload:
+              orderId: 1029384756
+              status: accepted
+              filledQuantity: '0'
+      ping:
+        payload:
+          type: object
+          discriminator: event
+          properties:
+            event:
+              type: string
+              const: ping
+            reqid:
+              type: integer
+              description: Identifier chosen by the client, repeated in the answer.
+        examples:
+          - payload:
+              event: ping
+              reqid: 42
+      pong:
+        payload:
+          type: object
+          properties:
+            event:
+              type: string
+              const: pong
+            reqid:
+              type: integer
+              description: Identifier chosen by the client, repeated in the answer.
+  healthPing:
+    address: /health
+    description: Ping of the exchange. This channel shares \`/health\` with healthHeartbeat.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      healthPing:
+        payload:
+          type: object
+          discriminator: event
+          required:
+            - event
+          properties:
+            event:
+              type: string
+              const: healthPing
+        examples:
+          - payload:
+              event: healthPing
+      healthPong:
+        payload:
+          type: object
+          properties:
+            event:
+              type: string
+              const: healthPong
+        examples:
+          - payload:
+              event: healthPong
+  healthHeartbeat:
+    address: /health
+    description: Heartbeat of the exchange. This channel shares \`/health\` with healthPing.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      healthHeartbeat:
+        payload:
+          type: object
+          discriminator: event
+          required:
+            - event
+          properties:
+            event:
+              type: string
+              const: healthHeartbeat
+        examples:
+          - payload:
+              event: healthHeartbeat
+      healthStatus:
+        payload:
+          type: object
+          properties:
+            status:
+              type: string
+              enum:
+                - online
+                - maintenance
+        examples:
+          - payload:
+              status: online
+  sandboxSimulator:
+    address: /simulator
+    description: >-
+      Forces the fill of a sandbox order. The channel exists only in the
+      sandbox.
+    servers:
+      - $ref: '#/servers/sandbox'
+    messages:
+      simulateFill:
+        payload:
+          type: object
+          properties:
+            orderId:
+              type: integer
+  sandboxAccount:
+    address: /accounts/{accountId}
+    description: Test funds of one sandbox account. The channel exists only in the sandbox.
+    servers:
+      - $ref: '#/servers/sandbox'
+    parameters:
+      accountId:
+        description: Identifier of the account, written as owner/name.
+        default: demo/main
+    messages:
+      balance:
+        payload:
+          type: object
+          properties:
+            available:
+              type: string
+      resetFunds:
+        payload:
+          description: >-
+            A null payload resets the funds as a payload with a null amount
+            does.
+          type:
+            - object
+            - 'null'
+          properties:
+            amount:
+              type:
+                - string
+                - 'null'
+              description: >-
+                Amount to set, as a decimal string, or null for the amount the
+                account started with.
+operations:
+  sendSystemStatus:
+    action: send
+    channel:
+      $ref: '#/channels/systemStatus'
+    summary: >-
+      Send the status of the exchange when a client connects and each time the
+      status changes.
+    messages:
+      - $ref: '#/channels/systemStatus/messages/systemStatus'
+  sendBookSnapshot:
+    action: send
+    channel:
+      $ref: '#/channels/marketData'
+    summary: Send the current order book of the symbol when a client connects.
+    messages:
+      - $ref: '#/channels/marketData/messages/bookSnapshot'
+  streamTrades:
+    action: send
+    channel:
+      $ref: '#/channels/marketData'
+    summary: Send every trade of the symbol.
+    messages:
+      - $ref: '#/channels/marketData/messages/trade'
+  manageSubscription:
+    action: receive
+    channel:
+      $ref: '#/channels/marketData'
+    description: Receive a request to start or stop the stream of one feed of the symbol.
+    messages:
+      - $ref: '#/channels/marketData/messages/subscription'
+  placeOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a new order from the client.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/newOrder'
+    reply:
+      channel:
+        $ref: '#/channels/orderEntry'
+      messages:
+        - $ref: '#/channels/orderEntry/messages/executionReport'
+  cancelOrder:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a request to cancel an open order.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/cancelOrder'
+  receivePing:
+    action: receive
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: Receive a ping that keeps the connection open and answer it with a pong.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/ping'
+    reply:
+      channel:
+        $ref: '#/channels/orderEntry'
+      messages:
+        - $ref: '#/channels/orderEntry/messages/pong'
+  sendExecutionReport:
+    action: send
+    channel:
+      $ref: '#/channels/orderEntry'
+    summary: >-
+      Send a report each time an order of the account is filled, cancelled or
+      rejected.
+    messages:
+      - $ref: '#/channels/orderEntry/messages/executionReport'
+  simulateFill:
+    action: receive
+    channel:
+      $ref: '#/channels/sandboxSimulator'
+    summary: Receive a request to fill an open sandbox order.
+    messages:
+      - $ref: '#/channels/sandboxSimulator/messages/simulateFill'
+  sendBalance:
+    action: send
+    channel:
+      $ref: '#/channels/sandboxAccount'
+    summary: >-
+      Send the test funds of the account, or of every account of an owner for an
+      identifier such as demo/*/main.
+    messages:
+      - $ref: '#/channels/sandboxAccount/messages/balance'
+  resetFunds:
+    action: receive
+    channel:
+      $ref: '#/channels/sandboxAccount'
+    summary: >-
+      Receive a request to reset the test funds of the account. An identifier
+      such as demo/*/main resets every account of the owner.
+    messages:
+      - $ref: '#/channels/sandboxAccount/messages/resetFunds'
+  receiveHealthPing:
+    action: receive
+    channel:
+      $ref: '#/channels/healthPing'
+    summary: Receive a health ping from the client.
+    messages:
+      - $ref: '#/channels/healthPing/messages/healthPing'
+  sendHealthPong:
+    action: send
+    channel:
+      $ref: '#/channels/healthPing'
+    summary: Send a health pong when a client connects.
+    messages:
+      - $ref: '#/channels/healthPing/messages/healthPong'
+  receiveHealthHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/healthHeartbeat'
+    summary: Receive a health heartbeat from the client.
+    messages:
+      - $ref: '#/channels/healthHeartbeat/messages/healthHeartbeat'
+  sendHealthStatus:
+    action: send
+    channel:
+      $ref: '#/channels/healthHeartbeat'
+    summary: Send the health status when a client connects.
+    messages:
+      - $ref: '#/channels/healthHeartbeat/messages/healthStatus'
+components:
+  securitySchemes:
+    apiKey:
+      type: httpApiKey
+      name: X-API-Key
+      in: header
+      description: API key of the account, sent in the handshake request.
+  messages:
+    systemStatus:
+      payload:
+        type: object
+        properties:
+          status:
+            type: string
+            enum:
+              - online
+              - maintenance
+              - cancel_only
+          version:
+            type: string
+      examples:
+        - name: online
+          payload:
+            status: online
+            version: 2.3.0
+    bookSnapshot:
+      payload:
+        type: object
+        properties:
+          bids:
+            type: array
+            items:
+              type: object
+              properties:
+                price:
+                  type: string
+                quantity:
+                  type: string
+          asks:
+            type: array
+            items:
+              type: object
+              properties:
+                price:
+                  type: string
+                quantity:
+                  type: string
+      examples:
+        - name: oneLevelEachSide
+          payload:
+            bids:
+              - price: '54350.40'
+                quantity: '0.5'
+            asks:
+              - price: '54351.10'
+                quantity: '1.2'
+    trade:
+      payload:
+        type: object
+        properties:
+          tradeId:
+            type: integer
+          price:
+            type: string
+          quantity:
+            type: string
+      examples:
+        - name: lastTrade
+          payload:
+            tradeId: 880231
+            price: '54350.40'
+            quantity: '0.25'
+    subscription:
+      payload:
+        type: object
+        required:
+          - event
+          - feed
+        properties:
+          event:
+            type: string
+            enum:
+              - subscribe
+              - unsubscribe
+          reqid:
+            type: integer
+            description: Identifier chosen by the client, repeated in the answer.
+          feed:
+            type: string
+            enum:
+              - book
+              - trades
+            default: book
+            description: The feed of the symbol to start or stop.
+      examples:
+        - name: subscribeToTrades
+          payload:
+            event: subscribe
+            reqid: 1
+            feed: trades
+    newOrder:
+      payload:
+        type: object
+        discriminator: event
+        required:
+          - event
+          - symbol
+          - side
+          - quantity
+        properties:
+          event:
+            type: string
+            const: newOrder
+          clientOrderId:
+            type: string
+            description: |
+              Identifier chosen by the client.
+              It must be unique among the open orders of the account.
+          symbol:
+            type: string
+          side:
+            type: string
+            enum:
+              - buy
+              - sell
+          type:
+            type: string
+            enum:
+              - limit
+              - market
+            default: limit
+          quantity:
+            type: string
+            description: Quantity to trade, as a decimal string.
+          price:
+            type: string
+            description: Limit price. Required for a limit order.
+          postOnly:
+            type: boolean
+            default: false
+            description: Reject the order when it would trade immediately.
+          stop:
+            type: object
+            description: Turns the order into a stop order.
+            properties:
+              triggerPrice:
+                type: string
+                description: Price that activates the order.
+              trailingOffset:
+                type: number
+                default: 0.5
+                description: >-
+                  Distance between the trigger price and the market price, in
+                  percent.
+      examples:
+        - name: limitBuy
+          payload:
+            event: newOrder
+            clientOrderId: my-order-1
+            symbol: btcusd
+            side: buy
+            type: limit
+            quantity: '0.5'
+            price: '54350.40'
+    cancelOrder:
+      payload:
+        description: >-
+          An order is identified either by the identifier of the exchange or by
+          the one the client chose.
+        oneOf:
+          - type: object
+            required:
+              - orderId
+            properties:
+              orderId:
+                type: integer
+          - type: object
+            required:
+              - clientOrderId
+            properties:
+              clientOrderId:
+                type: string
+      examples:
+        - payload:
+            orderId: 1029384756
+    executionReport:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer
+          status:
+            type: string
+            enum:
+              - accepted
+              - filled
+              - cancelled
+              - rejected
+          filledQuantity:
+            type: string
+      examples:
+        - name: accepted
+          payload:
+            orderId: 1029384756
+            status: accepted
+            filledQuantity: '0'
+    ping:
+      payload:
+        type: object
+        discriminator: event
+        properties:
+          event:
+            type: string
+            const: ping
+          reqid:
+            type: integer
+            description: Identifier chosen by the client, repeated in the answer.
+      examples:
+        - payload:
+            event: ping
+            reqid: 42
+    pong:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: pong
+          reqid:
+            type: integer
+            description: Identifier chosen by the client, repeated in the answer.
+    simulateFill:
+      payload:
+        type: object
+        properties:
+          orderId:
+            type: integer
+    balance:
+      payload:
+        type: object
+        properties:
+          available:
+            type: string
+    resetFunds:
+      payload:
+        description: A null payload resets the funds as a payload with a null amount does.
+        type:
+          - object
+          - 'null'
+        properties:
+          amount:
+            type:
+              - string
+              - 'null'
+            description: >-
+              Amount to set, as a decimal string, or null for the amount the
+              account started with.
+    healthPing:
+      payload:
+        type: object
+        discriminator: event
+        required:
+          - event
+        properties:
+          event:
+            type: string
+            const: healthPing
+      examples:
+        - payload:
+            event: healthPing
+    healthPong:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: healthPong
+      examples:
+        - payload:
+            event: healthPong
+    healthHeartbeat:
+      payload:
+        type: object
+        discriminator: event
+        required:
+          - event
+        properties:
+          event:
+            type: string
+            const: healthHeartbeat
+      examples:
+        - payload:
+            event: healthHeartbeat
+    healthStatus:
+      payload:
+        type: object
+        properties:
+          status:
+            type: string
+            enum:
+              - online
+              - maintenance
+      examples:
+        - payload:
+            status: online
+  schemas:
+    reqid:
+      type: integer
+      description: Identifier chosen by the client, repeated in the answer.
+    priceLevels:
+      type: array
+      items:
+        type: object
+        properties:
+          price:
+            type: string
+          quantity:
+            type: string
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: config.js 1`] = `
+"const config = {
+  port: process.env.PORT || 3000
+};
+
+module.exports = config;
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: example.js 1`] = `
+"const readline = require('readline');
+const WebSocket = require('ws');
+const config = require('./src/lib/config');
+
+// The channels of the server, by route path. A route path can have parameters, as in /rooms/{roomId}.
+// Each channel has a path the example can connect to, with a value in place of every parameter, and the messages
+// the example sends as soon as it connects: one message for every operation the server receives on the channel.
+const channels = {
+  '/v2/status': {
+    path: '/v2/status',
+    messages: [],
+  },
+  '/v2/marketdata/{symbol}': {
+    path: '/v2/marketdata/btcusd',
+    messages: [
+      '{\\"event\\":\\"subscribe\\",\\"reqid\\":1,\\"feed\\":\\"trades\\"}', // manageSubscription
+    ],
+  },
+  '/v2/orders': {
+    path: '/v2/orders',
+    messages: [
+      '{\\"event\\":\\"newOrder\\",\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
+      '{\\"orderId\\":1029384756}', // cancelOrder
+      '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
+    ],
+  },
+  '/v2/health': {
+    path: '/v2/health',
+    messages: [
+      '{\\"event\\":\\"healthPing\\"}', // receiveHealthPing
+      '{\\"event\\":\\"healthHeartbeat\\"}', // receiveHealthHeartbeat
+    ],
+  },
+};
+
+/**
+ * Finds the channel of a path the way the server finds its route: the path is split into its parts and each part
+ * is decoded (%20 is a space), a route path without parameters comes first, then a {name} part of a route path
+ * matches any part of the path.
+ *
+ * @param {string} path The path to connect to.
+ * @returns {object|undefined} The channel, or undefined when the path matches no route path or has a broken encoding.
+ */
+function findChannel(path) {
+  let parts;
+  try {
+    parts = path.split('/').map((part) => decodeURIComponent(part));
+  } catch {
+    return undefined;
+  }
+  const decodedPath = parts.join('/');
+  // A part with a decoded slash in it can only be the value of a parameter.
+  if (Object.hasOwn(channels, decodedPath) && !parts.some((part) => part.includes('/'))) {
+    return channels[decodedPath];
+  }
+  const routePath = Object.keys(channels).find((candidate) => {
+    const routeParts = candidate.split('/');
+    return routeParts.length === parts.length && routeParts.every((routePart, index) => {
+      const isParameter = routePart.startsWith('{') && routePart.endsWith('}');
+      return isParameter ? parts[index] !== '' : routePart === parts[index];
+    });
+  });
+  return channels[routePath];
+}
+
+/**
+ * Connects to the server at a path and sends the messages of its channel. Then it sends every line typed
+ * in the terminal and prints every message the server sends, until Ctrl+C or the server closes the connection.
+ *
+ * @param {string} path The path to connect to.
+ * @param {string[]} messages The messages of the channel of the path.
+ */
+function chat(path, messages) {
+  const connection = new WebSocket(\`ws://localhost:\${config.port}\${path}\`);
+
+  connection.on('open', () => {
+    console.log(\`Connected to \${path}. Type a message and press Enter to send it. Press Ctrl+C to quit.\`);
+    for (const message of messages) {
+      console.log('sending:', message);
+      connection.send(message);
+    }
+
+    // Every typed line goes to the server. Closing the terminal or the connection closes the other, which ends the script.
+    const terminal = readline.createInterface({ input: process.stdin });
+    terminal.on('line', (line) => {
+      if (line) {
+        connection.send(line);
+      }
+    });
+    terminal.on('close', () => connection.close());
+    connection.on('close', () => terminal.close());
+    // Without this, Ctrl+C would stop the script before it closes the connection.
+    process.once('SIGINT', () => terminal.close());
+  });
+  connection.on('message', (data) => console.log('server says:', data.toString()));
+  connection.on('error', (error) => {
+    console.error(error.code === 'ECONNREFUSED' ? 'The example could not connect. Is the server running?' : \`The example failed: \${error.message}\`);
+    process.exitCode = 1;
+  });
+}
+
+// The path to connect to: the first argument of the script, with or without its leading slash,
+// or the path of the first channel of the server. The argument can have any value in place of a parameter.
+const routePaths = Object.keys(channels);
+const argument = process.argv[2] || channels[routePaths[0]]?.path || '';
+const path = argument.startsWith('/') ? argument : \`/\${argument}\`;
+const channel = findChannel(path);
+
+if (channel) {
+  chat(path, channel.messages);
+} else {
+  console.error(routePaths.length ? \`There is no channel \${path}. The server has: \${routePaths.join(', ')}\` : 'The server has no channel to connect to.');
+  process.exitCode = 1;
+}
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: health-heartbeat.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send the health status when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendHealthStatus = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"status\\":\\"online\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendHealthStatus(message, ws, schemas.sendHealthStatus);
+};
+
+/**
+ * Receive a health heartbeat from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ */
+service.receiveHealthHeartbeat = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'receiveHealthHeartbeat received:', util.inspect(message, { depth: null, colors: true }));
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: health-ping.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send a health pong when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendHealthPong = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"event\\":\\"healthPong\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendHealthPong(message, ws, schemas.sendHealthPong);
+};
+
+/**
+ * Receive a health ping from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ */
+service.receiveHealthPing = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'receiveHealthPing received:', util.inspect(message, { depth: null, colors: true }));
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: index.js 1`] = `
+"//////////////////////////////////////////////////
+//
+// Harbor Trading WebSocket API - 2.3.0
+// Protocol: wss
+// Host: ws.harbor.example.com
+// Path: /{apiVersion}
+//
+//////////////////////////////////////////////////
+
+const http = require('node:http');
+const { WebSocketServer } = require('ws');
+const config = require('../lib/config');
+const { compileOperationSchemas } = require('../lib/schemas');
+const routes = require('./routes');
+
+// Finds the handler of a request path. A route path can have parameters, as in /rooms/{roomId}:
+// a {name} part matches any part of the request path, and its value goes to the handler in params.
+// A request path arrives percent-encoded (a space is %20). It is split into its parts first and each part is decoded after,
+// so an encoded slash (%2F) stays inside its part. A path with a broken encoding matches no route.
+const findRoute = (pathname) => {
+  let parts;
+  try {
+    parts = pathname.split('/').map((part) => decodeURIComponent(part));
+  } catch {
+    return null;
+  }
+  const path = parts.join('/');
+  // A route without parameters comes first: /rooms/lobby wins over /rooms/{roomId}.
+  // A part with a decoded slash in it can only be the value of a parameter.
+  if (routes.has(path) && !parts.some((part) => part.includes('/'))) {
+    return { handler: routes.get(path), path, params: {} };
+  }
+  for (const [routePath, handler] of routes) {
+    const routeParts = routePath.split('/');
+    const params = {};
+    const matches = routeParts.length === parts.length && routeParts.every((routePart, index) => {
+      const isParameter = routePart.startsWith('{') && routePart.endsWith('}');
+      if (isParameter) {
+        params[routePart.slice(1, -1)] = parts[index];
+      }
+      return isParameter ? parts[index] !== '' : routePart === parts[index];
+    });
+    if (matches) {
+      return { handler, path, params };
+    }
+  }
+  return null;
+};
+
+const start = async () => {
+  // The schemas are compiled before the server listens: an AsyncAPI document that can't be read or compiled
+  // stops the server here, and not on the first message of a client.
+  await compileOperationSchemas();
+
+  const server = http.createServer((req, res) => {
+    res.writeHead(404);
+    res.end('Error: path not found');
+  });
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    // URL.parse returns null for a request target that is not a valid URL. Such a request matches no route.
+    const url = URL.parse(req.url, 'http://localhost');
+    const route = url && findRoute(url.pathname);
+
+    if (!route) {
+      socket.write('HTTP/1.1 404 Not Found\\\\r\\\\n\\\\r\\\\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, async (ws) => {
+      // Without this listener, one invalid frame from a client would stop the whole server.
+      ws.on('error', (err) => console.error(err));
+      try {
+        await route.handler(ws, { path: route.path, query: Object.fromEntries(url.searchParams), params: route.params });
+      } catch (err) {
+        console.error(err);
+      }
+    });
+  });
+
+  server.on('error', (err) => {
+    console.error(\`The server could not start on port \${config.port}: \${err.message}\`);
+    process.exitCode = 1;
+  });
+  server.listen(config.port, () => {
+    console.info(\`Listening on port \${config.port}\`);
+  });
+};
+
+start().catch((err) => {
+  console.error(\`The server could not start: \${err.message}\`);
+  process.exitCode = 1;
+});
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: market-data.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send the current order book of the symbol when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendBookSnapshot = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"bids\\":[{\\"price\\":\\"54350.40\\",\\"quantity\\":\\"0.5\\"}],\\"asks\\":[{\\"price\\":\\"54351.10\\",\\"quantity\\":\\"1.2\\"}]};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendBookSnapshot(message, ws, schemas.sendBookSnapshot);
+};
+
+/**
+ * Send every trade of the symbol.
+ * @param {object} ws WebSocket connection.
+ */
+service.streamTrades = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"tradeId\\":880231,\\"price\\":\\"54350.40\\",\\"quantity\\":\\"0.25\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.streamTrades(message, ws, schemas.streamTrades);
+};
+
+/**
+ * Receive a request to start or stop the stream of one feed of the symbol.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
+ * @param {string} [options.message.feed='book'] - The feed of the symbol to start or stop.
+ */
+service.manageSubscription = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'manageSubscription received:', util.inspect(message, { depth: null, colors: true }));
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'manageSubscription', discriminators: [null] },
+  { id: 'placeOrder', discriminators: [{ key: 'event', value: 'newOrder' }] },
+  { id: 'cancelOrder', discriminators: [null] },
+  { id: 'receivePing', discriminators: [{ key: 'event', value: 'ping' }] },
+  { id: 'receiveHealthPing', discriminators: [{ key: 'event', value: 'healthPing' }] },
+  { id: 'receiveHealthHeartbeat', discriminators: [{ key: 'event', value: 'healthHeartbeat' }] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: order-entry.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send a report each time an order of the account is filled, cancelled or rejected.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendExecutionReport = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"orderId\\":1029384756,\\"status\\":\\"accepted\\",\\"filledQuantity\\":\\"0\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendExecutionReport(message, ws, schemas.sendExecutionReport);
+};
+
+/**
+ * Receive a new order from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
+ * @param {string} options.message.symbol
+ * @param {string} options.message.side
+ * @param {string} [options.message.type='limit']
+ * @param {string} options.message.quantity - Quantity to trade, as a decimal string.
+ * @param {string} options.message.price - Limit price. Required for a limit order.
+ * @param {boolean} [options.message.postOnly=false] - Reject the order when it would trade immediately.
+ * @param {object} options.message.stop
+ * @param {string} options.message.stop.triggerPrice - Price that activates the order.
+ * @param {number} [options.message.stop.trailingOffset=0.5] - Distance between the trigger price and the market price, in percent.
+ */
+service.placeOrder = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'placeOrder received:', util.inspect(message, { depth: null, colors: true }));
+};
+
+/**
+ * Receive a request to cancel an open order.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ */
+service.cancelOrder = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'cancelOrder received:', util.inspect(message, { depth: null, colors: true }));
+};
+
+/**
+ * Receive a ping that keeps the connection open and answer it with a pong.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
+ */
+service.receivePing = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'receivePing received:', util.inspect(message, { depth: null, colors: true }));
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: package.json 1`] = `
+Object {
+  "dependencies": Object {
+    "@asyncapi/keeper": Any<String>,
+    "ws": "^8",
+  },
+  "description": "Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.  The path a client connects to selects the channel. Two health channels share \`/health\`, so one connection carries both.",
+  "engines": Object {
+    "node": ">=22.1.0",
+  },
+  "name": "harbor-trading-web-socket-api",
+  "scripts": Object {
+    "example": "node example.js",
+    "start": "node src/api/index.js",
+  },
+  "version": "2.3.0",
+}
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: routes.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../lib/schemas');
+const { parseMessage, routeMessage } = require('../lib/messageRouter');
+const services = {
+  'system-status': require('./services/system-status'),
+  'market-data': require('./services/market-data'),
+  'order-entry': require('./services/order-entry'),
+  'health-ping': require('./services/health-ping'),
+  'health-heartbeat': require('./services/health-heartbeat'),
+};
+
+/**
+ * Passes a received message to the handler of the one operation it belongs to. The handler logs the message.
+ * A message that matches no operation of the channel, or more than one, reaches no handler: the client gets an error message instead.
+ *
+ * @param {object} ws WebSocket connection.
+ * @param {object} service The service of the channel, which has the handler of each operation by operation id.
+ * @param {string[]} operationIds The ids of the receive operations of the channel.
+ * @param {object} options What the handler gets: the message, the path, the query parameters and the values of the path parameters.
+ */
+const dispatchMessage = async (ws, service, operationIds, options) => {
+  // A handler that throws, or a message that can't be answered, doesn't stop the server.
+  try {
+    const schemas = await compileOperationSchemas();
+    const { operationId, matches } = routeMessage(options.message, schemas, operationIds);
+    if (operationId === undefined) {
+      const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+      console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called:\`, util.inspect(options.message, { depth: null, colors: true }));
+      ws.send(JSON.stringify({ error: \`The message matches \${reason} of this channel.\` }));
+      return;
+    }
+    await service[operationId](ws, options);
+  } catch (err) {
+    console.error(err);
+  }
+};
+
+const routes = new Map();
+
+routes.set(\\"/v2/status\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  await services['system-status'].sendSystemStatus(ws);
+});
+
+routes.set(\\"/v2/marketdata/{symbol}\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
+    await dispatchMessage(ws, services['market-data'], ['manageSubscription'], { message: msg, path, query, params });
+  });
+
+  await services['market-data'].sendBookSnapshot(ws);
+  await services['market-data'].streamTrades(ws);
+});
+
+routes.set(\\"/v2/orders\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
+    await dispatchMessage(ws, services['order-entry'], ['placeOrder', 'cancelOrder', 'receivePing'], { message: msg, path, query, params });
+  });
+
+  await services['order-entry'].sendExecutionReport(ws);
+});
+
+routes.set(\\"/v2/health\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  const service = { ...services['health-ping'], ...services['health-heartbeat'] };
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
+    await dispatchMessage(ws, service, ['receiveHealthPing', 'receiveHealthHeartbeat'], { message: msg, path, query, params });
+  });
+
+  await service.sendHealthPong(ws);
+  await service.sendHealthStatus(ws);
+});
+
+module.exports = routes;
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, '../../asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendSystemStatus message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendSystemStatus = (message, socket, schemas) => validateAndSend('sendSystemStatus', message, socket, schemas);
+
+/**
+ * Sends a sendBookSnapshot message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendBookSnapshot = (message, socket, schemas) => validateAndSend('sendBookSnapshot', message, socket, schemas);
+
+/**
+ * Sends a streamTrades message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.streamTrades = (message, socket, schemas) => validateAndSend('streamTrades', message, socket, schemas);
+
+/**
+ * Sends a sendExecutionReport message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendExecutionReport = (message, socket, schemas) => validateAndSend('sendExecutionReport', message, socket, schemas);
+
+/**
+ * Sends a sendHealthPong message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendHealthPong = (message, socket, schemas) => validateAndSend('sendHealthPong', message, socket, schemas);
+
+/**
+ * Sends a sendHealthStatus message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendHealthStatus = (message, socket, schemas) => validateAndSend('sendHealthStatus', message, socket, schemas);
+
+module.exports = sendOperations;
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: system-status.js 1`] = `
+"const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send the status of the exchange when a client connects and each time the status changes.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendSystemStatus = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"status\\":\\"online\\",\\"version\\":\\"2.3.0\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendSystemStatus(message, ws, schemas.sendSystemStatus);
+};
+"
+`;

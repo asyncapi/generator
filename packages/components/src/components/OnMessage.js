@@ -16,6 +16,8 @@ const websocketOnMessageMethod = {
     return {
       onMessageMethod: `// On receiving a message
     this.websocket.onmessage = (event) => {
+      // Read for each message: a later connect() can reuse this connection for another endpoint
+      const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
       if (this.messageHandlers.length > 0) {
         // Call custom message handlers
         this.messageHandlers.forEach(handler => {
@@ -26,6 +28,23 @@ const websocketOnMessageMethod = {
       } else {
         // Default message logging
         console.log('Message received:', event.data);
+      }
+      // The handler of a receive operation gets only the messages of its operation
+      if (this.receiveOperationHandlers?.size > 0) {
+        this.compileOperationSchemas()
+          .then(() => {
+            const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+            if (operationId === undefined) {
+              const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+              console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+              return;
+            }
+            const handler = this.receiveOperationHandlers.get(operationId);
+            if (handler) {
+              this.handleMessage(event.data, handler);
+            }
+          })
+          .catch((error) => console.error('Error in the handler of a receive operation:', error));
       }
     };`
     };
@@ -79,6 +98,13 @@ const websocketOnMessageMethod = {
 
 /**
  * Renders a WebSocket onMessage event handler for the specified programming language.
+ *
+ * The JavaScript handler passes every message to the handlers of `registerMessageHandler`. When the client has handlers
+ * of receive operations in its `receiveOperationHandlers` map, by operation id, it also passes a message to the handler of the operation
+ * the message belongs to, and only to that one. For that it calls `parseMessage` and `routeMessage` of the module that `MessageRouter` renders,
+ * which the client file has to require, and `compileOperationSchemas()` and `compiledSchemas` of the client.
+ * A message that matches no operation, or more than one, is logged and reaches no operation handler.
+ * When the client has an `_endpoint` at the time a message arrives, only the operations in its `receiveOperationIds` can match.
  * 
  * @param {Object} props - Component props.
  * @param {Language} props.language - The programming language for which to generate onMessage handler code.

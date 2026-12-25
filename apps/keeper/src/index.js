@@ -1,7 +1,20 @@
 import { parseAsyncAPIDocumentFromFile } from './utils.js';
 import Ajv from 'ajv';
 
-const ajv = new Ajv({ strict: false, allErrors: true });
+const ajvOptions = { strict: false, allErrors: true };
+const ajv = new Ajv(ajvOptions);
+
+/**
+ * Collects the payload schemas of the messages of an operation. A message without a payload is skipped.
+ * @private
+ * @param {object} operation - Operation of a parsed AsyncAPI document.
+ * @returns {Array<object>} The JSON Schema object of every message payload.
+ */
+function getOperationPayloadSchemas(operation) {
+  return operation.messages().all()
+    .filter(message => message.hasPayload())
+    .map(message => message.payload().json());
+}
 
 /**
  * Compiles a single JSON Schema for validation.
@@ -52,10 +65,28 @@ export async function compileSchemasByOperationId(asyncapiFilepath, operationId)
     console.warn(`No messages found for operation ID "${operationId}".`);
     return [];
   }
-  const schemas = messages
-    .filter(message => message.hasPayload())
-    .map(message => message.payload().json());  
-  return compileSchemas(schemas);
+  return compileSchemas(getOperationPayloadSchemas(operation));
+}
+
+/**
+ * Compiles the message schemas of every operation of an AsyncAPI document, send and receive.
+ * The document is parsed once, however many operations it has.
+ * @async
+ * @param {string} asyncapiFilepath - Path to the AsyncAPI document file
+ * @returns {Promise<Object<string, Array<function>>>} A Promise that resolves to the compiled schema validator functions of every operation, by operation ID.
+ * An operation whose messages have no payload gets an empty array.
+ * @throws {Error} When asyncapiFilepath is invalid, when the document can't be parsed or when AJV cannot compile a schema.
+ */
+export async function compileSchemasForAllOperations(asyncapiFilepath) {
+  const asyncapi = await parseAsyncAPIDocumentFromFile(asyncapiFilepath);
+  // Why: AJV refuses a second schema object with an `$id` it already has, and every parse of a document gives new schema objects.
+  // An AJV instance of its own for each call lets the same document be compiled again in one process.
+  const documentAjv = new Ajv(ajvOptions);
+  const compiledSchemas = {};
+  for (const operation of asyncapi.operations().all()) {
+    compiledSchemas[operation.id()] = getOperationPayloadSchemas(operation).map(schema => documentAjv.compile(schema));
+  }
+  return compiledSchemas;
 }
 
 /**

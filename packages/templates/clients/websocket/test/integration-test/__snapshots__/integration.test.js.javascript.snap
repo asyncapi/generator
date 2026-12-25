@@ -48,8 +48,16 @@ main();
 
 ## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.
@@ -215,14 +223,15 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 //////////////////////////////////////////////////
 
 const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
-const path = require('path');
-const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+const { compileOperationSchemas } = require('./schemas');
+const sendOperations = require('./sendOperations');
+const { parseMessage, routeMessage } = require('./messageRouter');
 class HoppscotchClient {
 
   /*
     * Constructor to initialize the WebSocket client
     * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
     * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
     *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
     *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -230,28 +239,97 @@ class HoppscotchClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
+    this.channels = new Map([
+      ['echo', {
+        address: '/',
+        sendOperationIds: ['sendEchoMessage'],
+        receiveOperationIds: ['handleTimeStampMessage'],
+      }],
+    ]); // The address and the operation ids of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
     this.errorHandlers = [];
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
     this.schemasCompiled = false;
-    this.sendOperationsId = [\\"sendEchoMessage\\"];
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
-  // Method to establish a WebSocket connection
-  connect() {
-      if (this.websocket) {
-          if (this.websocket.readyState === WebSocket.OPEN) {
-              return Promise.resolve();
-          }
-          if (this.websocket.readyState === WebSocket.CONNECTING) {
-              return this._connectionPromise;
-          }
+  /**
+   * Gets the URL of a channel: the URL of the client, then the address of the channel.
+   * A channel at / has the URL of the client itself.
+   * A query string in the URL of the client stays after the address of the channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {string} The URL to connect to.
+   * @throws {Error} If the client has no such channel, or a parameter in the address has no value.
+   */
+  getChannelUrl(channel, parameters = {}) {
+      if (channel === undefined) {
+          return this.url;
       }
+      const endpoint = this.channels.get(channel);
+      if (endpoint === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
+      }
+      const { address } = endpoint;
+      const template = address.startsWith('/') ? address : \`/\${address}\`;
+      // A value is percent-encoded, so a character such as / or ? stays part of the value.
+      const path = template.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+          if (parameters[name] === undefined) {
+              throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
+          }
+          return encodeURIComponent(parameters[name]);
+      });
+      if (path === '/') {
+          return this.url;
+      }
+      const url = new URL(this.url);
+      const query = url.search;
+      url.search = '';
+      return \`\${url.toString().replace(/\\\\/+$/, '')}\${path}\${query}\`;
+  }
+
+  /**
+   * Method to establish a WebSocket connection.
+   * connect() connects to the URL of the client. connect(channel, parameters) connects to the address of a channel:
+   * connect('rooms', { roomId: 'lobby' }) connects to /rooms/lobby when the channel rooms is at /rooms/{roomId}.
+   * A client has one connection: close it before you connect to another channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {Promise<void>} Resolves when the connection is open. Rejects when the connection can't be opened,
+   *   the client has no such channel, a parameter has no value, or the client is connected to another URL.
+   */
+  connect(channel, parameters = {}) {
+      let url;
+      try {
+          url = this.getChannelUrl(channel, parameters);
+      } catch (error) {
+          return Promise.reject(error);
+      }
+      const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+      const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+      if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+          return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+      }
+      // Set for a reused connection too: the requested channel can differ and still have the same URL
+      if (channel === undefined) {
+          this._endpoint = undefined;
+      } else {
+          this._endpoint = this.channels.get(channel);
+      }
+      if (isOpen) {
+          return Promise.resolve();
+      }
+      if (isConnecting) {
+          return this._connectionPromise;
+      }
+      this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
-          const socket = this.websocket = new WebSocket(this.url);
+          const socket = this.websocket = new WebSocket(url);
           const onCloseBeforeOpen = () => {
               socket.removeListener('open', onOpen);
               reject(new Error('WebSocket connection closed before it opened.'));
@@ -267,6 +345,8 @@ class HoppscotchClient {
 
           // On receiving a message
       this.websocket.onmessage = (event) => {
+        // Read for each message: a later connect() can reuse this connection for another endpoint
+        const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
         if (this.messageHandlers.length > 0) {
           // Call custom message handlers
           this.messageHandlers.forEach(handler => {
@@ -277,6 +357,23 @@ class HoppscotchClient {
         } else {
           // Default message logging
           console.log('Message received:', event.data);
+        }
+        // The handler of a receive operation gets only the messages of its operation
+        if (this.receiveOperationHandlers?.size > 0) {
+          this.compileOperationSchemas()
+            .then(() => {
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+              if (operationId === undefined) {
+                const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+                console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+                return;
+              }
+              const handler = this.receiveOperationHandlers.get(operationId);
+              if (handler) {
+                this.handleMessage(event.data, handler);
+              }
+            })
+            .catch((error) => console.error('Error in the handler of a receive operation:', error));
         }
       };
 
@@ -310,6 +407,24 @@ class HoppscotchClient {
     }
   }
 
+  /**
+   * Registers the handler of the handleTimeStampMessage operation. It replaces the handler that was registered for the operation before.
+   * The handler gets only the messages of this operation. A message belongs to the operation when it has the discriminator
+   * of the operation's payload, or, without a discriminator, when the schema of this operation is the only one that accepts it.
+   * An operation whose messages have no payload gets a message only when no schema accepts it.
+   * A message that matches no operation, or more than one, reaches no operation handler.
+   * The handlers of registerMessageHandler() get every message, also the ones this handler gets.
+   *
+   * @param {Function} handler - Callback that gets the message as it was received.
+   */
+  registerHandleTimeStampMessageHandler(handler) {
+    if (typeof handler === 'function') {
+      this.receiveOperationHandlers.set('handleTimeStampMessage', handler);
+    } else {
+      console.warn('Operation handler must be a function');
+    }
+  }
+
   // Method to register custom error handlers
    registerErrorHandler(handler) {
     if (typeof handler === 'function') {
@@ -333,8 +448,8 @@ class HoppscotchClient {
   }
 
   /**
-   * Initialize and compile all schemas for operations defined.
-   * This should be called once after creating the client instance.
+   * Initialize and compile all schemas for operations defined, send and receive.
+   * The schemas module compiles them once for all client instances, so only the first call does the work.
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
@@ -346,26 +461,25 @@ class HoppscotchClient {
     }
 
     try {
-      // Compile schemas for all send operations
-      for (const operationId of this.sendOperationsId) {
-        this.compiledSchemas[operationId] = await compileSchemasByOperationId(asyncapiFilepath, operationId);
+      const compiledSchemas = await compileOperationSchemas();
+      // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+      if (this.schemasCompiled) {
+        return;
       }
+      this.compiledSchemas = compiledSchemas;
       this.schemasCompiled = true;
-      console.log('Schemas initialized successfully for operations:', this.sendOperationsId.join(', '));
+      console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
       console.error('Error initializing schemas:', error);
       this.schemasCompiled = false;
-      if (error instanceof Error) {
-        error.message = \`Schema compilation failed: \${error.message}\`;
-        throw error;
-      } else {
-        throw new Error(\`Schema compilation failed: \${String(error)}\`);
-      }
+      // A new error for each caller: client instances share the error of a failed compilation, so its message must stay as it is.
+      throw new Error(\`Schema compilation failed: \${error instanceof Error ? error.message : String(error)}\`, { cause: error });
     }
   }
 
   /**
    * Sends a sendEchoMessage message over the WebSocket connection.
+   * The function of this operation in the sendOperations module does the work, so a server can send the same way.
    *
    * This static method has no access to the instance error handlers or the throwSendErrors
    * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -381,23 +495,7 @@ class HoppscotchClient {
    * @throws {Error} If message validation fails against all schemas
    */
   static sendEchoMessage(message, socket, schemas) {
-    if (!schemas || schemas.length === 0) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    const allValidationErrors = [];
-    for (const compiledSchema of schemas) {
-      const validationResult = validateMessage(compiledSchema, message);
-      if (validationResult.isValid) {
-        socket.send(JSON.stringify(message));
-        return { isValid: true };
-      }
-      if (validationResult.validationErrors) {
-        allValidationErrors.push(...validationResult.validationErrors);
-      }
-    }
-    // No schema matched: surface the failure instead of silently dropping the message.
-    throw new Error('Message validation failed for sendEchoMessage: ' + JSON.stringify(allValidationErrors));
+    return sendOperations.sendEchoMessage(message, socket, schemas);
   }
 
   /**
@@ -413,12 +511,16 @@ class HoppscotchClient {
    * @param {Object} message - The message payload to send
    * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
    * @throws {Error} If WebSocket connection is not established
+   * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
    * @throws {Error} If schema compilation fails
    * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
    */
   async sendEchoMessage(message){
     if(!this.websocket){
       throw new Error('WebSocket connection not established. Call connect() first.');
+    }
+    if(this._endpoint && !this._endpoint.sendOperationIds.includes('sendEchoMessage')){
+      throw new Error(\`sendEchoMessage does not belong to the connected channel \${this._endpoint.address}.\`);
     }
     await this.compileOperationSchemas();
     let processedMessage = message;
@@ -456,10 +558,8 @@ module.exports = HoppscotchClient;
 exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: example.js 1`] = `
 "const HoppscotchClient = require('./client');
 
-function myMessageHandler(message) {
-  console.log('====================');
-  console.log('Just proving I got the message in myMessageHandler:', message);
-  console.log('====================');
+function handleHandleTimeStampMessage(message) {
+  console.log('[handleTimeStampMessage] Received message:', message);
 }
 
 function myErrorHandler(error) {
@@ -474,7 +574,7 @@ function outgoingProcessor(message) {
 
 async function main() {
   const hoppscotchClient = new HoppscotchClient();
-  hoppscotchClient.registerMessageHandler(myMessageHandler);
+  hoppscotchClient.registerHandleTimeStampMessageHandler(handleHandleTimeStampMessage);
   hoppscotchClient.registerErrorHandler(myErrorHandler);
 
   hoppscotchClient.registerOutgoingProcessor(outgoingProcessor);
@@ -499,6 +599,191 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'handleTimeStampMessage', discriminators: [null] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo with custom client name: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendEchoMessage message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendEchoMessage = (message, socket, schemas) => validateAndSend('sendEchoMessage', message, socket, schemas);
+
+module.exports = sendOperations;
 "
 `;
 
@@ -550,8 +835,16 @@ main();
 
 ## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.
@@ -717,14 +1010,15 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 //////////////////////////////////////////////////
 
 const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
-const path = require('path');
-const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+const { compileOperationSchemas } = require('./schemas');
+const sendOperations = require('./sendOperations');
+const { parseMessage, routeMessage } = require('./messageRouter');
 class HoppscotchEchoWebSocketClient {
 
   /*
     * Constructor to initialize the WebSocket client
     * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
     * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
     *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
     *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -732,28 +1026,97 @@ class HoppscotchEchoWebSocketClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
+    this.channels = new Map([
+      ['echo', {
+        address: '/',
+        sendOperationIds: ['sendEchoMessage'],
+        receiveOperationIds: ['handleTimeStampMessage'],
+      }],
+    ]); // The address and the operation ids of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
     this.errorHandlers = [];
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
     this.schemasCompiled = false;
-    this.sendOperationsId = [\\"sendEchoMessage\\"];
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
-  // Method to establish a WebSocket connection
-  connect() {
-      if (this.websocket) {
-          if (this.websocket.readyState === WebSocket.OPEN) {
-              return Promise.resolve();
-          }
-          if (this.websocket.readyState === WebSocket.CONNECTING) {
-              return this._connectionPromise;
-          }
+  /**
+   * Gets the URL of a channel: the URL of the client, then the address of the channel.
+   * A channel at / has the URL of the client itself.
+   * A query string in the URL of the client stays after the address of the channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {string} The URL to connect to.
+   * @throws {Error} If the client has no such channel, or a parameter in the address has no value.
+   */
+  getChannelUrl(channel, parameters = {}) {
+      if (channel === undefined) {
+          return this.url;
       }
+      const endpoint = this.channels.get(channel);
+      if (endpoint === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
+      }
+      const { address } = endpoint;
+      const template = address.startsWith('/') ? address : \`/\${address}\`;
+      // A value is percent-encoded, so a character such as / or ? stays part of the value.
+      const path = template.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+          if (parameters[name] === undefined) {
+              throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
+          }
+          return encodeURIComponent(parameters[name]);
+      });
+      if (path === '/') {
+          return this.url;
+      }
+      const url = new URL(this.url);
+      const query = url.search;
+      url.search = '';
+      return \`\${url.toString().replace(/\\\\/+$/, '')}\${path}\${query}\`;
+  }
+
+  /**
+   * Method to establish a WebSocket connection.
+   * connect() connects to the URL of the client. connect(channel, parameters) connects to the address of a channel:
+   * connect('rooms', { roomId: 'lobby' }) connects to /rooms/lobby when the channel rooms is at /rooms/{roomId}.
+   * A client has one connection: close it before you connect to another channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {Promise<void>} Resolves when the connection is open. Rejects when the connection can't be opened,
+   *   the client has no such channel, a parameter has no value, or the client is connected to another URL.
+   */
+  connect(channel, parameters = {}) {
+      let url;
+      try {
+          url = this.getChannelUrl(channel, parameters);
+      } catch (error) {
+          return Promise.reject(error);
+      }
+      const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+      const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+      if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+          return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+      }
+      // Set for a reused connection too: the requested channel can differ and still have the same URL
+      if (channel === undefined) {
+          this._endpoint = undefined;
+      } else {
+          this._endpoint = this.channels.get(channel);
+      }
+      if (isOpen) {
+          return Promise.resolve();
+      }
+      if (isConnecting) {
+          return this._connectionPromise;
+      }
+      this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
-          const socket = this.websocket = new WebSocket(this.url);
+          const socket = this.websocket = new WebSocket(url);
           const onCloseBeforeOpen = () => {
               socket.removeListener('open', onOpen);
               reject(new Error('WebSocket connection closed before it opened.'));
@@ -769,6 +1132,8 @@ class HoppscotchEchoWebSocketClient {
 
           // On receiving a message
       this.websocket.onmessage = (event) => {
+        // Read for each message: a later connect() can reuse this connection for another endpoint
+        const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
         if (this.messageHandlers.length > 0) {
           // Call custom message handlers
           this.messageHandlers.forEach(handler => {
@@ -779,6 +1144,23 @@ class HoppscotchEchoWebSocketClient {
         } else {
           // Default message logging
           console.log('Message received:', event.data);
+        }
+        // The handler of a receive operation gets only the messages of its operation
+        if (this.receiveOperationHandlers?.size > 0) {
+          this.compileOperationSchemas()
+            .then(() => {
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+              if (operationId === undefined) {
+                const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+                console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+                return;
+              }
+              const handler = this.receiveOperationHandlers.get(operationId);
+              if (handler) {
+                this.handleMessage(event.data, handler);
+              }
+            })
+            .catch((error) => console.error('Error in the handler of a receive operation:', error));
         }
       };
 
@@ -812,6 +1194,24 @@ class HoppscotchEchoWebSocketClient {
     }
   }
 
+  /**
+   * Registers the handler of the handleTimeStampMessage operation. It replaces the handler that was registered for the operation before.
+   * The handler gets only the messages of this operation. A message belongs to the operation when it has the discriminator
+   * of the operation's payload, or, without a discriminator, when the schema of this operation is the only one that accepts it.
+   * An operation whose messages have no payload gets a message only when no schema accepts it.
+   * A message that matches no operation, or more than one, reaches no operation handler.
+   * The handlers of registerMessageHandler() get every message, also the ones this handler gets.
+   *
+   * @param {Function} handler - Callback that gets the message as it was received.
+   */
+  registerHandleTimeStampMessageHandler(handler) {
+    if (typeof handler === 'function') {
+      this.receiveOperationHandlers.set('handleTimeStampMessage', handler);
+    } else {
+      console.warn('Operation handler must be a function');
+    }
+  }
+
   // Method to register custom error handlers
    registerErrorHandler(handler) {
     if (typeof handler === 'function') {
@@ -835,8 +1235,8 @@ class HoppscotchEchoWebSocketClient {
   }
 
   /**
-   * Initialize and compile all schemas for operations defined.
-   * This should be called once after creating the client instance.
+   * Initialize and compile all schemas for operations defined, send and receive.
+   * The schemas module compiles them once for all client instances, so only the first call does the work.
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
@@ -848,26 +1248,25 @@ class HoppscotchEchoWebSocketClient {
     }
 
     try {
-      // Compile schemas for all send operations
-      for (const operationId of this.sendOperationsId) {
-        this.compiledSchemas[operationId] = await compileSchemasByOperationId(asyncapiFilepath, operationId);
+      const compiledSchemas = await compileOperationSchemas();
+      // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+      if (this.schemasCompiled) {
+        return;
       }
+      this.compiledSchemas = compiledSchemas;
       this.schemasCompiled = true;
-      console.log('Schemas initialized successfully for operations:', this.sendOperationsId.join(', '));
+      console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
       console.error('Error initializing schemas:', error);
       this.schemasCompiled = false;
-      if (error instanceof Error) {
-        error.message = \`Schema compilation failed: \${error.message}\`;
-        throw error;
-      } else {
-        throw new Error(\`Schema compilation failed: \${String(error)}\`);
-      }
+      // A new error for each caller: client instances share the error of a failed compilation, so its message must stay as it is.
+      throw new Error(\`Schema compilation failed: \${error instanceof Error ? error.message : String(error)}\`, { cause: error });
     }
   }
 
   /**
    * Sends a sendEchoMessage message over the WebSocket connection.
+   * The function of this operation in the sendOperations module does the work, so a server can send the same way.
    *
    * This static method has no access to the instance error handlers or the throwSendErrors
    * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -883,23 +1282,7 @@ class HoppscotchEchoWebSocketClient {
    * @throws {Error} If message validation fails against all schemas
    */
   static sendEchoMessage(message, socket, schemas) {
-    if (!schemas || schemas.length === 0) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    const allValidationErrors = [];
-    for (const compiledSchema of schemas) {
-      const validationResult = validateMessage(compiledSchema, message);
-      if (validationResult.isValid) {
-        socket.send(JSON.stringify(message));
-        return { isValid: true };
-      }
-      if (validationResult.validationErrors) {
-        allValidationErrors.push(...validationResult.validationErrors);
-      }
-    }
-    // No schema matched: surface the failure instead of silently dropping the message.
-    throw new Error('Message validation failed for sendEchoMessage: ' + JSON.stringify(allValidationErrors));
+    return sendOperations.sendEchoMessage(message, socket, schemas);
   }
 
   /**
@@ -915,12 +1298,16 @@ class HoppscotchEchoWebSocketClient {
    * @param {Object} message - The message payload to send
    * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
    * @throws {Error} If WebSocket connection is not established
+   * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
    * @throws {Error} If schema compilation fails
    * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
    */
   async sendEchoMessage(message){
     if(!this.websocket){
       throw new Error('WebSocket connection not established. Call connect() first.');
+    }
+    if(this._endpoint && !this._endpoint.sendOperationIds.includes('sendEchoMessage')){
+      throw new Error(\`sendEchoMessage does not belong to the connected channel \${this._endpoint.address}.\`);
     }
     await this.compileOperationSchemas();
     let processedMessage = message;
@@ -958,10 +1345,8 @@ module.exports = HoppscotchEchoWebSocketClient;
 exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: example.js 1`] = `
 "const HoppscotchEchoWebSocketClient = require('./client');
 
-function myMessageHandler(message) {
-  console.log('====================');
-  console.log('Just proving I got the message in myMessageHandler:', message);
-  console.log('====================');
+function handleHandleTimeStampMessage(message) {
+  console.log('[handleTimeStampMessage] Received message:', message);
 }
 
 function myErrorHandler(error) {
@@ -976,7 +1361,7 @@ function outgoingProcessor(message) {
 
 async function main() {
   const hoppscotchEchoWebSocketClient = new HoppscotchEchoWebSocketClient();
-  hoppscotchEchoWebSocketClient.registerMessageHandler(myMessageHandler);
+  hoppscotchEchoWebSocketClient.registerHandleTimeStampMessageHandler(handleHandleTimeStampMessage);
   hoppscotchEchoWebSocketClient.registerErrorHandler(myErrorHandler);
 
   hoppscotchEchoWebSocketClient.registerOutgoingProcessor(outgoingProcessor);
@@ -1001,6 +1386,191 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [
+  { id: 'handleTimeStampMessage', discriminators: [null] },
+];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for hoppscotch echo: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendEchoMessage message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendEchoMessage = (message, socket, schemas) => validateAndSend('sendEchoMessage', message, socket, schemas);
+
+module.exports = sendOperations;
 "
 `;
 
@@ -1051,8 +1621,16 @@ main();
 
 ## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.
@@ -1168,14 +1746,15 @@ exports[`WebSocket Clients Integration Tests JavaScript Client Common Integratio
 //////////////////////////////////////////////////
 
 const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
-const path = require('path');
-const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+const { compileOperationSchemas } = require('./schemas');
+const sendOperations = require('./sendOperations');
+const { parseMessage, routeMessage } = require('./messageRouter');
 class PostmanEchoWebSocketClientClient {
 
   /*
     * Constructor to initialize the WebSocket client
     * @param {string} url - The WebSocket server URL. Use it if the server URL is different from the default one taken from the AsyncAPI document.
+    *   connect(channel, parameters) adds the address of the channel to this URL.
     * @param {boolean} [throwSendErrors=true] - Controls how the instance send methods react to a send failure.
     *   When true (default) the error is re-thrown after the registered error handlers run, so the caller can
     *   handle each failure. When false the error is suppressed after the handlers run, which keeps a
@@ -1183,28 +1762,97 @@ class PostmanEchoWebSocketClientClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://ws.postman-echo.com/raw\\";
+    this.channels = new Map([
+      ['echo', {
+        address: '/',
+        sendOperationIds: ['sendEchoMessage'],
+        receiveOperationIds: [],
+      }],
+    ]); // The address and the operation ids of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
+    this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
     this.errorHandlers = [];
     this.outgoingProcessors = [];
     this.compiledSchemas = {};
     this.schemasCompiled = false;
-    this.sendOperationsId = [\\"sendEchoMessage\\"];
     this.throwSendErrors = throwSendErrors; // Re-throw send failures after handlers run
   }
 
-  // Method to establish a WebSocket connection
-  connect() {
-      if (this.websocket) {
-          if (this.websocket.readyState === WebSocket.OPEN) {
-              return Promise.resolve();
-          }
-          if (this.websocket.readyState === WebSocket.CONNECTING) {
-              return this._connectionPromise;
-          }
+  /**
+   * Gets the URL of a channel: the URL of the client, then the address of the channel.
+   * A channel at / has the URL of the client itself.
+   * A query string in the URL of the client stays after the address of the channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {string} The URL to connect to.
+   * @throws {Error} If the client has no such channel, or a parameter in the address has no value.
+   */
+  getChannelUrl(channel, parameters = {}) {
+      if (channel === undefined) {
+          return this.url;
       }
+      const endpoint = this.channels.get(channel);
+      if (endpoint === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
+      }
+      const { address } = endpoint;
+      const template = address.startsWith('/') ? address : \`/\${address}\`;
+      // A value is percent-encoded, so a character such as / or ? stays part of the value.
+      const path = template.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+          if (parameters[name] === undefined) {
+              throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
+          }
+          return encodeURIComponent(parameters[name]);
+      });
+      if (path === '/') {
+          return this.url;
+      }
+      const url = new URL(this.url);
+      const query = url.search;
+      url.search = '';
+      return \`\${url.toString().replace(/\\\\/+$/, '')}\${path}\${query}\`;
+  }
+
+  /**
+   * Method to establish a WebSocket connection.
+   * connect() connects to the URL of the client. connect(channel, parameters) connects to the address of a channel:
+   * connect('rooms', { roomId: 'lobby' }) connects to /rooms/lobby when the channel rooms is at /rooms/{roomId}.
+   * A client has one connection: close it before you connect to another channel.
+   *
+   * @param {string} [channel] - The name of the channel in the AsyncAPI document.
+   * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
+   * @returns {Promise<void>} Resolves when the connection is open. Rejects when the connection can't be opened,
+   *   the client has no such channel, a parameter has no value, or the client is connected to another URL.
+   */
+  connect(channel, parameters = {}) {
+      let url;
+      try {
+          url = this.getChannelUrl(channel, parameters);
+      } catch (error) {
+          return Promise.reject(error);
+      }
+      const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+      const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+      if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+          return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+      }
+      // Set for a reused connection too: the requested channel can differ and still have the same URL
+      if (channel === undefined) {
+          this._endpoint = undefined;
+      } else {
+          this._endpoint = this.channels.get(channel);
+      }
+      if (isOpen) {
+          return Promise.resolve();
+      }
+      if (isConnecting) {
+          return this._connectionPromise;
+      }
+      this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
-          const socket = this.websocket = new WebSocket(this.url);
+          const socket = this.websocket = new WebSocket(url);
           const onCloseBeforeOpen = () => {
               socket.removeListener('open', onOpen);
               reject(new Error('WebSocket connection closed before it opened.'));
@@ -1220,6 +1868,8 @@ class PostmanEchoWebSocketClientClient {
 
           // On receiving a message
       this.websocket.onmessage = (event) => {
+        // Read for each message: a later connect() can reuse this connection for another endpoint
+        const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
         if (this.messageHandlers.length > 0) {
           // Call custom message handlers
           this.messageHandlers.forEach(handler => {
@@ -1230,6 +1880,23 @@ class PostmanEchoWebSocketClientClient {
         } else {
           // Default message logging
           console.log('Message received:', event.data);
+        }
+        // The handler of a receive operation gets only the messages of its operation
+        if (this.receiveOperationHandlers?.size > 0) {
+          this.compileOperationSchemas()
+            .then(() => {
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+              if (operationId === undefined) {
+                const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+                console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+                return;
+              }
+              const handler = this.receiveOperationHandlers.get(operationId);
+              if (handler) {
+                this.handleMessage(event.data, handler);
+              }
+            })
+            .catch((error) => console.error('Error in the handler of a receive operation:', error));
         }
       };
 
@@ -1286,8 +1953,8 @@ class PostmanEchoWebSocketClientClient {
   }
 
   /**
-   * Initialize and compile all schemas for operations defined.
-   * This should be called once after creating the client instance.
+   * Initialize and compile all schemas for operations defined, send and receive.
+   * The schemas module compiles them once for all client instances, so only the first call does the work.
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
@@ -1299,26 +1966,25 @@ class PostmanEchoWebSocketClientClient {
     }
 
     try {
-      // Compile schemas for all send operations
-      for (const operationId of this.sendOperationsId) {
-        this.compiledSchemas[operationId] = await compileSchemasByOperationId(asyncapiFilepath, operationId);
+      const compiledSchemas = await compileOperationSchemas();
+      // A send and a received message can both wait here. The one that comes second finds the schemas already set.
+      if (this.schemasCompiled) {
+        return;
       }
+      this.compiledSchemas = compiledSchemas;
       this.schemasCompiled = true;
-      console.log('Schemas initialized successfully for operations:', this.sendOperationsId.join(', '));
+      console.log('Schemas initialized successfully for operations:', Object.keys(this.compiledSchemas).join(', '));
     } catch (error) {
       console.error('Error initializing schemas:', error);
       this.schemasCompiled = false;
-      if (error instanceof Error) {
-        error.message = \`Schema compilation failed: \${error.message}\`;
-        throw error;
-      } else {
-        throw new Error(\`Schema compilation failed: \${String(error)}\`);
-      }
+      // A new error for each caller: client instances share the error of a failed compilation, so its message must stay as it is.
+      throw new Error(\`Schema compilation failed: \${error instanceof Error ? error.message : String(error)}\`, { cause: error });
     }
   }
 
   /**
    * Sends a sendEchoMessage message over the WebSocket connection.
+   * The function of this operation in the sendOperations module does the work, so a server can send the same way.
    *
    * This static method has no access to the instance error handlers or the throwSendErrors
    * flag, so any failure (serialization, validation against all schemas, or a closed socket)
@@ -1334,23 +2000,7 @@ class PostmanEchoWebSocketClientClient {
    * @throws {Error} If message validation fails against all schemas
    */
   static sendEchoMessage(message, socket, schemas) {
-    if (!schemas || schemas.length === 0) {
-      socket.send(JSON.stringify(message));
-      return { isValid: true };
-    }
-    const allValidationErrors = [];
-    for (const compiledSchema of schemas) {
-      const validationResult = validateMessage(compiledSchema, message);
-      if (validationResult.isValid) {
-        socket.send(JSON.stringify(message));
-        return { isValid: true };
-      }
-      if (validationResult.validationErrors) {
-        allValidationErrors.push(...validationResult.validationErrors);
-      }
-    }
-    // No schema matched: surface the failure instead of silently dropping the message.
-    throw new Error('Message validation failed for sendEchoMessage: ' + JSON.stringify(allValidationErrors));
+    return sendOperations.sendEchoMessage(message, socket, schemas);
   }
 
   /**
@@ -1366,12 +2016,16 @@ class PostmanEchoWebSocketClientClient {
    * @param {Object} message - The message payload to send
    * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
    * @throws {Error} If WebSocket connection is not established
+   * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
    * @throws {Error} If schema compilation fails
    * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
    */
   async sendEchoMessage(message){
     if(!this.websocket){
       throw new Error('WebSocket connection not established. Call connect() first.');
+    }
+    if(this._endpoint && !this._endpoint.sendOperationIds.includes('sendEchoMessage')){
+      throw new Error(\`sendEchoMessage does not belong to the connected channel \${this._endpoint.address}.\`);
     }
     await this.compileOperationSchemas();
     let processedMessage = message;
@@ -1452,5 +2106,188 @@ async function main() {
 
 main();
 
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for postman echo: messageRouter.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+// The receive operations of the AsyncAPI document. Each has one entry in \`discriminators\` for every message of it that has a payload,
+// in the order of the compiled schemas of the operation: the property that tells the message apart and the value it has there,
+// or null for a payload without a discriminator.
+const receiveOperations = [];
+
+/**
+ * Reads a received text message as its JSON value, or as the text itself when it is not JSON.
+ *
+ * @param {*} data - The text of a text message. Anything else, such as the binary data of a binary message, is returned as it is.
+ * @returns {*} The message to pass to routeMessage.
+ */
+function parseMessage(data) {
+  if (typeof data !== 'string') {
+    return data;
+  }
+  try {
+    return JSON.parse(data);
+  } catch {
+    return data;
+  }
+}
+
+/**
+ * Tells whether a message is binary data, which has no properties to read and no schema to check it against.
+ *
+ * @param {*} message - The message.
+ * @returns {boolean} true for a Buffer, an ArrayBuffer, a typed array or a Blob.
+ */
+function isBinary(message) {
+  return ArrayBuffer.isView(message) || message instanceof ArrayBuffer || (typeof Blob !== 'undefined' && message instanceof Blob);
+}
+
+/**
+ * Tells whether a message has the discriminator of one of the messages of an operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @returns {boolean} true when a discriminator of the operation matches.
+ */
+function matchesByDiscriminator(operation, message) {
+  if (message === null || typeof message !== 'object') {
+    return false;
+  }
+  return operation.discriminators.some((discriminator) => discriminator && Object.hasOwn(message, discriminator.key) && message[discriminator.key] === discriminator.value);
+}
+
+/**
+ * Tells whether the schema of one of the messages of an operation accepts a message.
+ * A message with a discriminator is reached only through it, so its schema is not checked here:
+ * a schema that requires nothing would accept the messages of every other operation.
+ *
+ * @param {Object} operation - An entry of receiveOperations.
+ * @param {*} message - The message.
+ * @param {Array<function>} [schemas] - The compiled schema validator functions of the operation.
+ * @returns {boolean} true when a schema accepts the message. An operation whose messages have no payload has no schema, so it never matches here.
+ */
+function matchesBySchema(operation, message, schemas = []) {
+  return schemas.some((schema, index) => !operation.discriminators[index] && validateMessage(schema, message).isValid);
+}
+
+/**
+ * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
+ *
+ * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
+ * 2. When no discriminator matches, the operations whose schema accepts the message are looked up.
+ * 3. When no schema accepts the message either, the operations whose messages have no payload are looked up.
+ *    They have no schema to check the message against, so they get only what no other operation takes.
+ *
+ * The message is routed only when exactly one operation is found. Binary data is never routed.
+ *
+ * @param {*} message - The received message, as parseMessage returns it.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function routeMessage(message, schemas = {}, operationIds) {
+  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  let matched = [];
+  if (!isBinary(message)) {
+    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+    }
+    if (matched.length === 0) {
+      matched = candidates.filter((operation) => operation.discriminators.length === 0);
+    }
+  }
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+module.exports = { parseMessage, routeMessage };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for postman echo: schemas.js 1`] = `
+"const path = require('node:path');
+const { compileSchemasForAllOperations } = require('@asyncapi/keeper');
+
+const asyncapiFilepath = path.resolve(__dirname, './asyncapi.yaml');
+
+// The result of the first call, kept so that the AsyncAPI document is parsed and its schemas are compiled only once.
+let compiledSchemas;
+
+/**
+ * Compiles the payload schemas of all operations of the AsyncAPI document, send and receive.
+ * The first call does the work. Every later call returns the same result, also while the first call is still running.
+ *
+ * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
+ * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ */
+function compileOperationSchemas() {
+  if (!compiledSchemas) {
+    compiledSchemas = compileSchemasForAllOperations(asyncapiFilepath).catch((error) => {
+      compiledSchemas = undefined;
+      throw error;
+    });
+  }
+  return compiledSchemas;
+}
+
+module.exports = { compileOperationSchemas };
+"
+`;
+
+exports[`WebSocket Clients Integration Tests JavaScript Client Common Integration tests for JavaScript client generation generate simple client for postman echo: sendOperations.js 1`] = `
+"const { validateMessage } = require('@asyncapi/keeper');
+
+/**
+ * Validates a message against the compiled schemas of an operation and sends it over a WebSocket connection.
+ * The message is sent when one of the schemas accepts it, or when there are no schemas to check it against.
+ *
+ * @param {string} operationId - The id of the operation, for the error message.
+ * @param {Object} message - The message payload to send.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for the operation.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {Error} If message validation fails against all schemas
+ */
+function validateAndSend(operationId, message, socket, schemas) {
+  if (!schemas || schemas.length === 0) {
+    socket.send(JSON.stringify(message));
+    return { isValid: true };
+  }
+  const allValidationErrors = [];
+  for (const compiledSchema of schemas) {
+    const validationResult = validateMessage(compiledSchema, message);
+    if (validationResult.isValid) {
+      socket.send(JSON.stringify(message));
+      return { isValid: true };
+    }
+    if (validationResult.validationErrors) {
+      allValidationErrors.push(...validationResult.validationErrors);
+    }
+  }
+  // No schema matched: surface the failure instead of silently dropping the message.
+  throw new Error(\`Message validation failed for \${operationId}: \` + JSON.stringify(allValidationErrors));
+}
+
+// One function for every send operation, by operation id. Each function takes (message, socket, schemas).
+const sendOperations = {};
+
+/**
+ * Sends a sendEchoMessage message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendEchoMessage = (message, socket, schemas) => validateAndSend('sendEchoMessage', message, socket, schemas);
+
+module.exports = sendOperations;
 "
 `;

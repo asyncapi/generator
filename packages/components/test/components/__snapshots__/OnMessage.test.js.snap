@@ -15,6 +15,8 @@ exports[`OnMessage renders per language renders dart OnMessage method 1`] = `
 exports[`OnMessage renders per language renders javascript OnMessage method 1`] = `
 "// On receiving a message
     this.websocket.onmessage = (event) => {
+      // Read for each message: a later connect() can reuse this connection for another endpoint
+      const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
       if (this.messageHandlers.length > 0) {
         // Call custom message handlers
         this.messageHandlers.forEach(handler => {
@@ -25,6 +27,23 @@ exports[`OnMessage renders per language renders javascript OnMessage method 1`] 
       } else {
         // Default message logging
         console.log('Message received:', event.data);
+      }
+      // The handler of a receive operation gets only the messages of its operation
+      if (this.receiveOperationHandlers?.size > 0) {
+        this.compileOperationSchemas()
+          .then(() => {
+            const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+            if (operationId === undefined) {
+              const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
+              console.log(\`Message matches \${reason}, so no operation handler was called.\`);
+              return;
+            }
+            const handler = this.receiveOperationHandlers.get(operationId);
+            if (handler) {
+              this.handleMessage(event.data, handler);
+            }
+          })
+          .catch((error) => console.error('Error in the handler of a receive operation:', error));
       }
     };"
 `;

@@ -3,8 +3,16 @@
 exports[`CoreMethods component renders core methods for javascript 1`] = `
 "## API
 
-### \`connect()\`
-Establishes a WebSocket connection.
+### \`connect(channel, parameters)\`
+Establishes a WebSocket connection. Both arguments are optional.
+
+Without arguments it connects to the URL of the client.
+
+With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
+
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
+A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
 Registers a callback for incoming messages.

@@ -9,9 +9,21 @@ weight: 77
   
   Renders a WebSocket close connection method with optional pre- and post-execution logic.
 
+* [CompileOperationSchemas](#CompileOperationSchemas) ⇒ `JSX.Element`<br/>
+  
+  Renders a module that compiles the payload schemas of all operations of the AsyncAPI document, send and receive, with `@asyncapi/keeper`.
+The module exports `compileOperationSchemas()`, which parses the document and compiles the schemas once for the whole process
+and returns the compiled schema validator functions by operation id. A client and a server render the same module.
+
+The module reads the AsyncAPI file that the `createAsyncapiFile` hook of `@asyncapi/generator-hooks` writes into the generated project.
+
 * [Connect](#Connect) ⇒ `JSX.Element`<br/>
   
   Renders a WebSocket connection method for the specified programming language.
+For JavaScript, `connect(channel, parameters)` can connect to one channel: it adds the address of the channel,
+which it reads from the `channels` map of the client class, to the URL of the client. The component also renders
+`getChannelUrl(channel, parameters)`, which builds that URL. Without arguments, `connect()` connects to the URL of the client,
+also in a client class that has no `channels` map.
 
 * [DependencyProvider](#DependencyProvider) ⇒ `JSX.Element`<br/>
   
@@ -26,9 +38,9 @@ be embedded inside the `finally` block of the example script.
 * [Handlers](#Handlers) ⇒ `JSX.Element`<br/>
   
   Renders the message/error handler definitions block for the runnable
-example script. JavaScript and Dart render a static pair of placeholder
-handlers; Python renders one per-receive-operation handler plus a custom
-error handler.
+example script. Dart renders a static pair of placeholder handlers.
+Python and JavaScript render one handler per receive operation plus an
+error handler; without receive operations JavaScript renders the static pair.
 
 * [Imports](#Imports) ⇒ `JSX.Element`<br/>
   
@@ -69,6 +81,15 @@ an error to registered handlers (or logs it when none are registered).
   
   Renders a WebSocket message handler method with optional pre- and post-execution logic.
 
+* [MessageRouter](#MessageRouter) ⇒ `JSX.Element`<br/>
+  
+  Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
+The module exports `parseMessage(data)`, which reads a text message as its JSON value, and `routeMessage(message, schemas, operationIds)`.
+`routeMessage` routes by the discriminator of the payload (`discriminator: <property>` on the payload and a `const` on that property).
+When no discriminator matches, it routes by schema with `@asyncapi/keeper`, and only when the schema of exactly one operation accepts the message.
+An operation whose messages have no payload gets a message only when no schema accepts it.
+It returns `{ operationId, matches }`: `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
+
 * [MethodGenerator](#MethodGenerator) ⇒ `JSX.Element`<br/>
   
   Renders a language-specific formatted method definition.
@@ -88,6 +109,13 @@ an error to registered handlers (or logs it when none are registered).
 * [OnMessage](#OnMessage) ⇒ `JSX.Element`<br/>
   
   Renders a WebSocket onMessage event handler for the specified programming language.
+
+The JavaScript handler passes every message to the handlers of `registerMessageHandler`. When the client has handlers
+of receive operations in its `receiveOperationHandlers` map, by operation id, it also passes a message to the handler of the operation
+the message belongs to, and only to that one. For that it calls `parseMessage` and `routeMessage` of the module that `MessageRouter` renders,
+which the client file has to require, and `compileOperationSchemas()` and `compiledSchemas` of the client.
+A message that matches no operation, or more than one, is logged and reaches no operation handler.
+When the client has an `_endpoint` at the time a message arrives, only the operations in its `receiveOperationIds` can match.
 
 * [OnOpen](#OnOpen) ⇒ `JSX.Element`<br/>
   
@@ -146,6 +174,13 @@ on each message before it is sent.
 * [SendOperations](#SendOperations) ⇒ `Array.<JSX.Element>`<br/>
   
   Renders WebSocket send operation methods. Generates both static and instance methods for sending messages through WebSocket connections.
+
+* [SendOperationsModule](#SendOperationsModule) ⇒ `JSX.Element`<br/>
+  
+  Renders a module with one plain function for every send operation. Each function takes `(message, socket, schemas)`:
+it validates the message against the compiled schemas of the operation with `@asyncapi/keeper` and sends it over the given WebSocket connection.
+The module exports the functions in one object, by operation id. A client and a server render the same module:
+the static send methods that `SendOperations` renders for a JavaScript client call these functions.
 
 * [createError](#createError) ⇒ `Error`<br/>
   
@@ -209,9 +244,61 @@ renderCloseConnection();
 
 
 
+<a name="CompileOperationSchemas"></a>
+### CompileOperationSchemas()
+Renders a module that compiles the payload schemas of all operations of the AsyncAPI document, send and receive, with &#x60;@asyncapi/keeper&#x60;.
+The module exports &#x60;compileOperationSchemas()&#x60;, which parses the document and compiles the schemas once for the whole process
+and returns the compiled schema validator functions by operation id. A client and a server render the same module.
+
+The module reads the AsyncAPI file that the &#x60;createAsyncapiFile&#x60; hook of &#x60;@asyncapi/generator-hooks&#x60; writes into the generated project.
+
+
+**Parameters**
+
+| Name | Type | Description |
+|------|------|-------------|
+| props | `Object` | Component props. |
+| props.language | `Language` | The target programming language. |
+| props.originalAsyncAPI | `string` | The text of the AsyncAPI document the project is generated from. The hook writes a JSON document as &#x60;asyncapi.json&#x60; and any other as &#x60;asyncapi.yaml&#x60;. |
+| props.asyncapiFileDir | `string` | The directory of the AsyncAPI file, relative to the directory of the generated module. |
+
+
+
+**Returns**
+
+- `JSX.Element` - A Text component that contains the whole module.
+
+
+
+**Example**
+
+```js
+import { File } from "@asyncapi/generator-react-sdk";
+import { CompileOperationSchemas } from "@asyncapi/generator-components";
+
+// A template file that generates schemas.js next to the AsyncAPI file.
+export default function ({ originalAsyncAPI, params }) {
+  return (
+    <File name="schemas.js">
+      <CompileOperationSchemas
+        language="javascript"
+        originalAsyncAPI={originalAsyncAPI}
+        asyncapiFileDir={params.asyncapiFileDir}
+      />
+    </File>
+  );
+}
+```
+
+
+
 <a name="Connect"></a>
 ### Connect()
 Renders a WebSocket connection method for the specified programming language.
+For JavaScript, &#x60;connect(channel, parameters)&#x60; can connect to one channel: it adds the address of the channel,
+which it reads from the &#x60;channels&#x60; map of the client class, to the URL of the client. The component also renders
+&#x60;getChannelUrl(channel, parameters)&#x60;, which builds that URL. Without arguments, &#x60;connect()&#x60; connects to the URL of the client,
+also in a client class that has no &#x60;channels&#x60; map.
 
 
 **Parameters**
@@ -263,7 +350,7 @@ Renders the top-of-file dependency statements for the selected programming langu
 | props | `Object` | Component props. |
 | props.language | `Language` | The programming language for which to render dependency statements. |
 | props.framework | `string` | The framework (e.g., &#x27;quarkus&#x27; for Java). |
-| props.role | `string` | The role (e.g., &#x27;client&#x27;, &#x27;connector&#x27; for Java). |
+| props.role | `string` | The role (e.g., &#x27;client&#x27;, &#x27;connector&#x27; for Java, &#x27;client&#x27;, &#x27;server&#x27; for JavaScript). Without a role, JavaScript gets the dependencies of a client. |
 | props.additionalDependencies | `Array.<string>` | Optional additional dependencies to include. |
 
 
@@ -340,9 +427,9 @@ renderClose();
 <a name="Handlers"></a>
 ### Handlers()
 Renders the message/error handler definitions block for the runnable
-example script. JavaScript and Dart render a static pair of placeholder
-handlers; Python renders one per-receive-operation handler plus a custom
-error handler.
+example script. Dart renders a static pair of placeholder handlers.
+Python and JavaScript render one handler per receive operation plus an
+error handler; without receive operations JavaScript renders the static pair.
 
 
 **Parameters**
@@ -351,7 +438,7 @@ error handler.
 |------|------|-------------|
 | props | `Object` | Component props. |
 | props.language | `Language` | Target programming language. |
-| props.receiveOps | `Array.<object>` | Python-only: the AsyncAPI receive operations to generate handler definitions for. Defaults to an empty array. Ignored for JavaScript and Dart. |
+| props.receiveOps | `Array.<object>` | Python and JavaScript: the AsyncAPI receive operations to generate handler definitions for. Defaults to an empty array. Ignored for Dart. |
 
 
 
@@ -433,6 +520,8 @@ script in the chosen language. Sibling of &#x60;Close&#x60; and
 | props | `Object` | Component props. |
 | props.language | `Language` | Target programming language. |
 | props.instanceName | `string` | The client instance variable name (e.g. &#x60;echoClient&#x60;, &#x60;echo_client&#x60;). |
+| props.channel | `string` | JavaScript only: the name of the channel to connect to. With it the line is &#x60;connect(&#x27;&lt;channel&gt;&#x27;)&#x60;; without it the line is &#x60;connect()&#x60;, which connects to the URL of the client. |
+| props.parameters | `Object.<string, string>` | JavaScript only: the value of each parameter in the address of the channel, by parameter name. They are written after the channel, as in &#x60;connect(&#x27;rooms&#x27;, &#123; roomId: &#x27;lobby&#x27; &#125;)&#x60;. |
 
 
 
@@ -696,6 +785,53 @@ renderHandleMessage();
 
 
 
+<a name="MessageRouter"></a>
+### MessageRouter()
+Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
+The module exports &#x60;parseMessage(data)&#x60;, which reads a text message as its JSON value, and &#x60;routeMessage(message, schemas, operationIds)&#x60;.
+&#x60;routeMessage&#x60; routes by the discriminator of the payload (&#x60;discriminator: &lt;property&gt;&#x60; on the payload and a &#x60;const&#x60; on that property).
+When no discriminator matches, it routes by schema with &#x60;@asyncapi/keeper&#x60;, and only when the schema of exactly one operation accepts the message.
+An operation whose messages have no payload gets a message only when no schema accepts it.
+It returns &#x60;&#123; operationId, matches &#125;&#x60;: &#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
+
+
+**Parameters**
+
+| Name | Type | Description |
+|------|------|-------------|
+| props | `Object` | Component props. |
+| props.language | `Language` | The target programming language. |
+| props.receiveOperations | `Array.<Object>` | Array of receive operations from AsyncAPI document. Without any, the module routes no message. |
+
+
+
+**Returns**
+
+- `JSX.Element` - A Text component that contains the whole module.
+
+
+
+**Example**
+
+```js
+import { File } from "@asyncapi/generator-react-sdk";
+import { MessageRouter } from "@asyncapi/generator-components";
+
+// A template file that generates messageRouter.js.
+export default function ({ asyncapi }) {
+  return (
+    <File name="messageRouter.js">
+      <MessageRouter
+        language="javascript"
+        receiveOperations={asyncapi.operations().filterByReceive()}
+      />
+    </File>
+  );
+}
+```
+
+
+
 <a name="MethodGenerator"></a>
 ### MethodGenerator()
 Renders a language-specific formatted method definition.
@@ -903,6 +1039,13 @@ renderOnError();
 <a name="OnMessage"></a>
 ### OnMessage()
 Renders a WebSocket onMessage event handler for the specified programming language.
+
+The JavaScript handler passes every message to the handlers of &#x60;registerMessageHandler&#x60;. When the client has handlers
+of receive operations in its &#x60;receiveOperationHandlers&#x60; map, by operation id, it also passes a message to the handler of the operation
+the message belongs to, and only to that one. For that it calls &#x60;parseMessage&#x60; and &#x60;routeMessage&#x60; of the module that &#x60;MessageRouter&#x60; renders,
+which the client file has to require, and &#x60;compileOperationSchemas()&#x60; and &#x60;compiledSchemas&#x60; of the client.
+A message that matches no operation, or more than one, is logged and reaches no operation handler.
+When the client has an &#x60;_endpoint&#x60; at the time a message arrives, only the operations in its &#x60;receiveOperationIds&#x60; can match.
 
 
 **Parameters**
@@ -1607,6 +1750,51 @@ async function renderSendOperations(){
 }
 
 renderSendOperations().catch(console.error);
+```
+
+
+
+<a name="SendOperationsModule"></a>
+### SendOperationsModule()
+Renders a module with one plain function for every send operation. Each function takes &#x60;(message, socket, schemas)&#x60;:
+it validates the message against the compiled schemas of the operation with &#x60;@asyncapi/keeper&#x60; and sends it over the given WebSocket connection.
+The module exports the functions in one object, by operation id. A client and a server render the same module:
+the static send methods that &#x60;SendOperations&#x60; renders for a JavaScript client call these functions.
+
+
+**Parameters**
+
+| Name | Type | Description |
+|------|------|-------------|
+| props | `Object` | Component props. |
+| props.language | `Language` | The target programming language. |
+| props.sendOperations | `Array.<Object>` | Array of send operations from AsyncAPI document. Without any, the module exports an empty object. |
+
+
+
+**Returns**
+
+- `JSX.Element` - A Text component that contains the whole module.
+
+
+
+**Example**
+
+```js
+import { File } from "@asyncapi/generator-react-sdk";
+import { SendOperationsModule } from "@asyncapi/generator-components";
+
+// A template file that generates sendOperations.js.
+export default function ({ asyncapi }) {
+  return (
+    <File name="sendOperations.js">
+      <SendOperationsModule
+        language="javascript"
+        sendOperations={asyncapi.operations().filterBySend()}
+      />
+    </File>
+  );
+}
 ```
 
 

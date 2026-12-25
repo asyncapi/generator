@@ -89,6 +89,85 @@ const upperFirst = (inputStr) => {
   return inputStr.charAt(0).toUpperCase() + inputStr.slice(1);
 };
 
+/**
+ * Convert a string to kebab-case: its words in lower case, joined with `-`.
+ * A word ends at every character that is not an ASCII letter or digit, and before a capital that follows
+ * a lower-case letter or a digit.
+ *
+ * @example
+ * toKebabCase('WebSockets echo server') // 'web-sockets-echo-server'
+ * toKebabCase('/chatRoom') // 'chat-room'
+ *
+ * @param {string} inputStr - The string to convert to kebab-case
+ * @returns {string} The converted kebab-case string
+ */
+const toKebabCase = (inputStr) => {
+  return inputStr
+    // Put a space before a capital that follows a lower-case letter or a digit: `chatRoom` becomes `chat Room`.
+    .replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^a-zA-Z0-9]+/)
+    // A separator at the start or the end of the string leaves an empty word.
+    .filter((word) => word !== '')
+    .map((word) => word.toLowerCase())
+    .join('-');
+};
+
+/**
+ * Get the name of the file that a template generates for one channel, without the extension.
+ * A template that writes one file per channel and the code that imports those files both take the name from here.
+ *
+ * @example
+ * getChannelFileName(channel) // 'chat-room' for the channel `chatRoom`
+ *
+ * @param {object} channel - The AsyncAPI channel object.
+ *
+ * @returns {string} - The id of the channel in kebab-case.
+ */
+const getChannelFileName = (channel) => {
+  return toKebabCase(channel.id());
+};
+
+/**
+ * Turn a multiline string into a single line: every line break (`\n`, `\r\n` or `\r`) becomes a space.
+ *
+ * @param {string} inputStr - The string to put on one line
+ * @returns {string} The string on one line. A falsy value, such as `undefined` or an empty string, is returned unchanged
+ */
+const toSingleLine = (inputStr) => {
+  if (!inputStr) {
+    return inputStr;
+  }
+  // Why: YAML loading normalizes line breaks to \n, but a JSON document or a YAML "\r\n" escape keeps \r.
+  return inputStr.replaceAll(/\r?\n|\r/g, ' ');
+};
+
+/**
+ * Write a text as a single-quoted JavaScript string literal.
+ * A JSON message is full of double quotes, which need no escaping between single quotes.
+ *
+ * @example
+ * toJSStringLiteral('it\'s {"a":1}') // the code 'it\'s {"a":1}', with its quotes
+ *
+ * @param {string} text - The text to write.
+ * @returns {string} The string literal, with its quotes.
+ */
+const toJSStringLiteral = (text) => {
+  // JSON.stringify escapes every backslash, line break and double quote. Its double quotes go back to plain ones and the single quotes are escaped instead.
+  const escaped = JSON.stringify(text).slice(1, -1).replaceAll(String.raw`\"`, '"').replaceAll('\'', String.raw`\'`);
+  return `'${escaped}'`;
+};
+
+/**
+ * Write a value of the AsyncAPI document so that it can go into a block comment: every `*` + `/` pair,
+ * which would end the comment, gets a backslash between the two characters.
+ *
+ * @param {*} value - A text, or a value that is written as text, such as a default value.
+ * @returns {string} The text, without the end of a block comment in it.
+ */
+const escapeCommentEnd = (value) => {
+  return String(value).replaceAll('*/', String.raw`*\/`);
+};
+
 module.exports = {
   getClientName,
   getTitle,
@@ -96,5 +175,10 @@ module.exports = {
   toSnakeCase,
   toCamelCase,
   lowerFirst,
-  upperFirst
+  upperFirst,
+  toKebabCase,
+  getChannelFileName,
+  toSingleLine,
+  toJSStringLiteral,
+  escapeCommentEnd
 };

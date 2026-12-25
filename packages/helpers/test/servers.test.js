@@ -1,9 +1,10 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getServerUrl, getServer, getServerHost, getServerPathname, getServerProtocol } = require('@asyncapi/generator-helpers');
+const { getServerUrl, getServer, getServerHost, getServerPathname, getServerProtocol, getServerPort, getRoutePath, getServerChannels, getServerEndpoints, getParameterExampleValue } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
+const sharedAddressFilePath = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-shared-address.yml');
 const GEMINI_HOST = 'api.gemini.com';
 
 describe('getServerUrl integration test with AsyncAPI', () => {
@@ -303,5 +304,174 @@ describe('getServerProtocol integration test with AsyncAPI', () => {
       const result = getServerProtocol(mockServer);
       expect(result).toBe(protocolValue);
     });
+  });
+});
+
+describe('getServerPort integration test with AsyncAPI', () => {
+  let servers;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    servers = parseResult.document.servers();
+  });
+
+  it('should return the port as a number when the host has a port', () => {
+    const server = servers.get('withPort');
+
+    const serverPort = getServerPort(server);
+
+    expect(serverPort).toBe(443);
+  });
+
+  it('should return undefined when the host has no port', () => {
+    const server = servers.get('withoutPathName');
+
+    const serverPort = getServerPort(server);
+
+    expect(serverPort).toBeUndefined();
+  });
+
+  it('should return the default value of a server variable that stands for the port', () => {
+    const server = servers.get('withPortVariable');
+
+    const serverPort = getServerPort(server);
+
+    expect(serverPort).toBe(8443);
+  });
+
+  it('should return undefined when the server variable that stands for the port has no default value', () => {
+    const server = servers.get('withPortVariableWithoutDefault');
+
+    const serverPort = getServerPort(server);
+
+    expect(serverPort).toBeUndefined();
+  });
+});
+
+describe('getRoutePath integration test with AsyncAPI', () => {
+  let servers;
+  let channels;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    servers = parseResult.document.servers();
+    channels = parseResult.document.channels();
+  });
+
+  it('should return the address when the server has no pathname', () => {
+    const routePath = getRoutePath(servers.get('withoutPathName').pathname(), channels.get('wsBindingNoQuery').address());
+
+    expect(routePath).toBe('/no-query');
+  });
+
+  it('should put the pathname of the server before the address', () => {
+    const routePath = getRoutePath(servers.get('withPathname').pathname(), channels.get('wsBindingNoQuery').address());
+
+    expect(routePath).toBe('/v1/marketdata/no-query');
+  });
+
+  it('should add a leading slash to an address that has none', () => {
+    const address = channels.get('marketDataV1').address();
+
+    expect(getRoutePath(undefined, address)).toBe(`/${address}`);
+    expect(getRoutePath(servers.get('withPathname').pathname(), address)).toBe(`/v1/marketdata/${address}`);
+  });
+
+  // The fixture has no pathname with a slash at its end or without one at its start, and the helper takes plain strings,
+  // so the cases below pass the strings directly.
+  it('should give the same path whether or not the pathname has a slash at its ends', () => {
+    expect(getRoutePath('/v1/', '/chat')).toBe('/v1/chat');
+    expect(getRoutePath('v1', '/chat')).toBe('/v1/chat');
+  });
+
+  it('should treat a pathname of only a slash as no pathname', () => {
+    expect(getRoutePath('/', '/chat')).toBe('/chat');
+    expect(getRoutePath('/', '/')).toBe('/');
+  });
+
+  it('should give the pathname itself for the channel at the root', () => {
+    expect(getRoutePath('/v1', '/')).toBe('/v1');
+  });
+
+  it('should keep a pathname of several segments', () => {
+    expect(getRoutePath('/api/v1', '/chat')).toBe('/api/v1/chat');
+  });
+});
+
+describe('getServerChannels integration test with AsyncAPI', () => {
+  let servers;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    servers = parseResult.document.servers();
+  });
+
+  const getChannelIds = (serverName) => getServerChannels(servers.get(serverName)).map((channel) => channel.id());
+
+  it('should return a channel that names the server', () => {
+    expect(getChannelIds('withPort')).toContain('onlyOnServerWithPort');
+  });
+
+  it('should not return a channel that names only another server', () => {
+    expect(getChannelIds('withPathname')).not.toContain('onlyOnServerWithPort');
+  });
+
+  it('should return the channels that name no server, in document order', () => {
+    expect(getChannelIds('withPathname')).toEqual(['marketDataV1', 'wsBindingNoQuery', 'wsBindingEmptyQuery', 'marketDataV1NoBinding']);
+  });
+
+  it('should not return a channel without an address', () => {
+    expect(getChannelIds('withPort')).not.toContain('emptyChannel');
+  });
+});
+
+describe('getServerEndpoints', () => {
+  const roomPath = '/v2/rooms/{symbol}/{room}/{side}/{room-id}';
+  let endpoints;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, sharedAddressFilePath).parse();
+    endpoints = getServerEndpoints(parseResult.document.servers().get('production'));
+  });
+
+  const getIds = (items) => items.map((item) => item.id());
+
+  it('groups channels that share an address into one endpoint', () => {
+    expect(endpoints.map((endpoint) => endpoint.path)).toEqual(['/v2', '/v2/orders', roomPath]);
+    expect(getIds(endpoints[0].channels)).toEqual(['ping', 'heartbeat']);
+    expect(getIds(endpoints[0].receiveOperations)).toEqual(['receivePing', 'receiveHeartbeat']);
+    expect(endpoints[1].address).toBe('/orders');
+  });
+
+  it('collects the send operations of the channels of an endpoint', () => {
+    expect(getIds(endpoints[0].sendOperations)).toEqual(['sendPong', 'sendHeartbeatAck']);
+    expect(endpoints[1].sendOperations).toEqual([]);
+    expect(getIds(endpoints[2].sendOperations)).toEqual(['publishRoomEvent']);
+  });
+
+  it('collects the parameters of the channels of an endpoint, one channel after another', () => {
+    const parameterIds = ['symbol', 'room', 'side', 'room-id'];
+
+    expect(endpoints[0].parameters).toEqual([]);
+    expect(endpoints[1].parameters).toEqual([]);
+    expect(getIds(endpoints[2].parameters)).toEqual([...parameterIds, ...parameterIds]);
+  });
+});
+
+describe('getParameterExampleValue', () => {
+  let parameters;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, sharedAddressFilePath).parse();
+    parameters = parseResult.document.channels().get('roomEvents').parameters();
+  });
+
+  it.each([
+    ['the default', 'symbol', 'btcusd'],
+    ['the first example when there is no default', 'room', 'lobby'],
+    ['the first enum value when there is no default or example', 'side', 'buy'],
+    ['the parameter name when there is nothing else', 'room-id', 'room-id']
+  ])('returns %s', (_, parameterName, expected) => {
+    expect(getParameterExampleValue(parameters.get(parameterName))).toBe(expected);
   });
 });

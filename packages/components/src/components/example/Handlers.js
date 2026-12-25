@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { toSnakeCase } from '@asyncapi/generator-helpers';
+import { toCamelCase, toJSStringLiteral, toSnakeCase, upperFirst } from '@asyncapi/generator-helpers';
 import { unsupportedLanguage } from '../../utils/ErrorHandling';
 
 /**
@@ -7,13 +7,13 @@ import { unsupportedLanguage } from '../../utils/ErrorHandling';
  * Supported programming languages for the example handlers block.
  */
 
-const JS_HANDLERS = `function myMessageHandler(message) {
+const JS_MESSAGE_HANDLER = `function myMessageHandler(message) {
   console.log('====================');
   console.log('Just proving I got the message in myMessageHandler:', message);
   console.log('====================');
-}
+}`;
 
-function myErrorHandler(error) {
+const JS_ERROR_HANDLER = `function myErrorHandler(error) {
   console.error('Errors from WebSocket:', error.message);
 }`;
 
@@ -29,6 +29,24 @@ void myErrorHandler(Object error) {
 
 const PYTHON_ERROR_HANDLER = `def custom_error_handler(error):
     print(f"WebSocket error: {error}")`;
+
+function buildJavaScriptHandlers(receiveOps) {
+  const ops = Array.isArray(receiveOps) ? receiveOps : [];
+  // Without receive operations the client has no handler of an operation to register, so the example gets the handler of every message.
+  if (ops.length === 0) {
+    return `${JS_MESSAGE_HANDLER}\n\n${JS_ERROR_HANDLER}`;
+  }
+  const handlerDefs = ops
+    .map((op) => {
+      const id = op.id();
+      return `function handle${upperFirst(toCamelCase(id))}(message) {
+  console.log(${toJSStringLiteral(`[${id}] Received message:`)}, message);
+}`;
+    })
+    .join('\n\n');
+
+  return `${handlerDefs}\n\n${JS_ERROR_HANDLER}`;
+}
 
 function buildPythonHandlers(receiveOps) {
   const ops = Array.isArray(receiveOps) ? receiveOps : [];
@@ -48,27 +66,29 @@ function buildPythonHandlers(receiveOps) {
 
 /**
  * Per-language renderer for the message/error handler definitions block in
- * the runnable example script. JavaScript and Dart emit a fixed pair of
- * `myMessageHandler` / `myErrorHandler` functions; Python emits one
- * `handle_<snake_id>` per receive operation plus a `custom_error_handler`.
+ * the runnable example script. Dart emits a fixed pair of
+ * `myMessageHandler` / `myErrorHandler` functions; JavaScript emits the same pair
+ * without receive operations, and with them one `handle<OperationId>` per receive
+ * operation plus `myErrorHandler`; Python emits one `handle_<snake_id>` per
+ * receive operation plus a `custom_error_handler`.
  *
  * @type {Record<Language, Function>}
  */
 const handlersConfig = {
-  javascript: () => JS_HANDLERS,
+  javascript: ({ receiveOps }) => buildJavaScriptHandlers(receiveOps),
   dart: () => DART_HANDLERS,
   python: ({ receiveOps }) => buildPythonHandlers(receiveOps),
 };
 
 /**
  * Renders the message/error handler definitions block for the runnable
- * example script. JavaScript and Dart render a static pair of placeholder
- * handlers; Python renders one per-receive-operation handler plus a custom
- * error handler.
+ * example script. Dart renders a static pair of placeholder handlers.
+ * Python and JavaScript render one handler per receive operation plus an
+ * error handler; without receive operations JavaScript renders the static pair.
  *
  * @param {Object} props - Component props.
  * @param {Language} props.language - Target programming language.
- * @param {Array<object>} [props.receiveOps] - Python-only: the AsyncAPI receive operations to generate handler definitions for. Defaults to an empty array. Ignored for JavaScript and Dart.
+ * @param {Array<object>} [props.receiveOps] - Python and JavaScript: the AsyncAPI receive operations to generate handler definitions for. Defaults to an empty array. Ignored for Dart.
  * @returns {JSX.Element} A `Text` component containing the handler definitions.
  * @throws When the specified language is not supported.
  *

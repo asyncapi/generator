@@ -4,7 +4,8 @@ import {
   compileSchema,
   compileSchemas,
   validateMessage,
-  compileSchemasByOperationId
+  compileSchemasByOperationId,
+  compileSchemasForAllOperations
 } from '../src/index.js';
 
 const parser = new Parser();
@@ -131,6 +132,65 @@ describe('Integration Tests for message validation module', () => {
       const invalidPath = path.resolve(__dirname, '../test/__fixtures__/asyncapi-invalid.yml');
       await expect(
         compileSchemasByOperationId(invalidPath, 'sendHelloMessage')
+      ).rejects.toThrow(/^Failed to parse AsyncAPI document:/);
+    });
+  });
+
+  describe('compileSchemasForAllOperations', () => {
+    let compiledSchemas;
+
+    beforeAll(async () => {
+      compiledSchemas = await compileSchemasForAllOperations(asyncapi_v3_path);
+    });
+
+    test('should return the compiled schemas of every send and receive operation by operation id', () => {
+      expect(Object.keys(compiledSchemas)).toEqual(['sendHelloMessage', 'receiveHelloMessage', 'receiveStatus', 'receivePing']);
+      expect(compiledSchemas.sendHelloMessage).toHaveLength(1);
+      expect(compiledSchemas.receiveHelloMessage).toHaveLength(1);
+      expect(compiledSchemas.receiveStatus).toHaveLength(1);
+      Object.values(compiledSchemas).flat().forEach((compiledSchema) => {
+        expect(typeof compiledSchema).toBe('function');
+      });
+    });
+
+    test('should return an empty array for an operation whose messages have no payload', () => {
+      expect(compiledSchemas.receivePing).toEqual([]);
+    });
+
+    test('should validate messages with the compiled schema of a send operation', () => {
+      const [compiledSchema] = compiledSchemas.sendHelloMessage;
+      expect(validateMessage(compiledSchema, { content: 'hello' }).isValid).toBe(true);
+      const result = validateMessage(compiledSchema, { messageId: 1 });
+      expect(result.isValid).toBe(false);
+      expect(result.validationErrors.length).toBeGreaterThan(0);
+    });
+
+    test('should validate messages with the compiled schema of a receive operation', () => {
+      const [compiledSchema] = compiledSchemas.receiveStatus;
+      expect(validateMessage(compiledSchema, { online: true }).isValid).toBe(true);
+      expect(validateMessage(compiledSchema, { online: 'yes' }).isValid).toBe(false);
+    });
+
+    test('should compile a message shared by two operations once', () => {
+      expect(compiledSchemas.receiveHelloMessage[0]).toBe(compiledSchemas.sendHelloMessage[0]);
+    });
+
+    test('should compile the same document again when its schemas have an $id', async () => {
+      const compiledAgain = await compileSchemasForAllOperations(asyncapi_v3_path);
+      expect(Object.keys(compiledAgain)).toEqual(Object.keys(compiledSchemas));
+      expect(validateMessage(compiledAgain.receiveStatus[0], { online: true }).isValid).toBe(true);
+    });
+
+    test('should throw error for invalid asyncapiFilepath', async () => {
+      await expect(
+        compileSchemasForAllOperations('')
+      ).rejects.toThrow('Invalid "asyncapiFilepath" parameter');
+    });
+
+    test('should throw error when AsyncAPI document is invalid', async () => {
+      const invalidPath = path.resolve(__dirname, '../test/__fixtures__/asyncapi-invalid.yml');
+      await expect(
+        compileSchemasForAllOperations(invalidPath)
       ).rejects.toThrow(/^Failed to parse AsyncAPI document:/);
     });
   });

@@ -1,7 +1,7 @@
 import { Text } from '@asyncapi/generator-react-sdk';
 import {
   getOperationMessages,
-  getMessageExamples,
+  getMessageExamplePayloads,
   toSnakeCase,
 } from '@asyncapi/generator-helpers';
 import { unsupportedLanguage } from '../../utils/ErrorHandling';
@@ -78,12 +78,12 @@ function resolvePayloadLiteral(operation, toLiteral) {
     return `'TODO: replace with payload for ${operation.id()}'`;
   }
   const message = messages[0];
-  const examples = getMessageExamples(message);
-  if (!examples) {
+  const payloads = getMessageExamplePayloads(message);
+  if (payloads.length === 0) {
     const name = message.name?.() || operation.id();
     return `'TODO: replace with payload matching ${name}'`;
   }
-  return toLiteral(examples.all()[0].payload());
+  return toLiteral(payloads[0]);
 }
 
 /**

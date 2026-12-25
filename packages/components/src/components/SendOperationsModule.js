@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { escapeCommentEnd, toJSPropertyAccess, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
+import { escapeCommentEnd, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
 import { invalidOperation, unsupportedLanguage } from '../utils/ErrorHandling';
 
 /**
@@ -29,7 +29,7 @@ const sendOperationsModuleConfig = {
  * @throws {Error} If WebSocket connection is not in OPEN state
  * @throws {Error} If message validation fails against all schemas
  */
-sendOperations${toJSPropertyAccess(operationId)} = (message, socket, schemas) => validateAndSend(${toJSStringLiteral(operationId)}, message, socket, schemas);
+sendOperations.${operationId} = (message, socket, schemas) => validateAndSend(${toJSStringLiteral(operationId)}, message, socket, schemas);
 `;
     }).join('');
 

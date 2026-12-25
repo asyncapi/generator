@@ -33,14 +33,14 @@ describe('MessageHandlers component', () => {
     expect(result).not.toContain('Nothing is sent back');
   });
 
-  test('writes an operation id that is not a valid identifier as a string in the log', () => {
+  test('writes the operation id of the sandbox account receive handler as a string in the log', () => {
     const operations = channels.get('sandboxAccount').operations().filterByReceive();
     const result = render(<MessageHandlers operations={operations} />);
 
-    expect(result).toContain('  console.log(util.styleText(\'yellow\', path), \'reset-funds received:\', util.inspect(message, { depth: null, colors: true }));');
+    expect(result).toContain('  console.log(util.styleText(\'yellow\', path), \'resetFunds received:\', util.inspect(message, { depth: null, colors: true }));');
   });
 
-  test('writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary', () => {
+  test('keeps the end of a comment out of the summary', () => {
     const operations = channels.get('sandboxAccount').operations().filterByReceive();
     const result = render(<MessageHandlers operations={operations} />);
 

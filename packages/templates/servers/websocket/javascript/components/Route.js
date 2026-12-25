@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getRoutePath, toJSPropertyAccess, toJSStringLiteral } from '@asyncapi/generator-helpers';
+import { getRoutePath, toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
  * Renders the route of one channel: its route path and the handler called for each client that connects to it.
@@ -22,7 +22,7 @@ export function Route({ pathname, address, fileName, sendOperations, receiveOper
   const routePath = JSON.stringify(getRoutePath(pathname, address));
   const service = `services[${toJSStringLiteral(fileName)}]`;
   const connectCalls = sendOperations
-    .map((operation) => `\n  await ${service}${toJSPropertyAccess(operation.id())}(ws);`)
+    .map((operation) => `\n  await ${service}.${operation.id()}(ws);`)
     .join('');
   // A blank line separates the message listener from the send handlers that follow it.
   const listenerGap = sendOperations.length > 0 && receiveOperations.length > 0 ? '\n' : '';

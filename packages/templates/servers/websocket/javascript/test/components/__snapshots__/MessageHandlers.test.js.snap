@@ -1,5 +1,24 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`MessageHandlers component keeps the end of a comment out of the summary 1`] = `
+"
+/**
+ * Receive a request to reset the test funds of the account. An identifier such as demo/*\\\\/main resets every account of the owner.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object|null} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string|null} options.message.amount - Amount to set, as a decimal string, or null for the amount the account started with.
+ */
+service.resetFunds = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'resetFunds received:', util.inspect(message, { depth: null, colors: true }));
+};
+"
+`;
+
 exports[`MessageHandlers component renders nothing when the channel has no receive operation 1`] = `""`;
 
 exports[`MessageHandlers component renders one message handler for every receive operation of the channel 1`] = `
@@ -57,25 +76,6 @@ service.cancelOrder = async (ws, { message, path, query, params }) => {
 service.receivePing = async (ws, { message, path, query, params }) => {
   // Implement here your business logic that reacts on messages sent from a client.
   console.log(util.styleText('yellow', path), 'receivePing received:', util.inspect(message, { depth: null, colors: true }));
-};
-"
-`;
-
-exports[`MessageHandlers component writes an operation id that is not a valid identifier in brackets, and keeps the end of a comment out of the summary 1`] = `
-"
-/**
- * Receive a request to reset the test funds of the account. An identifier such as demo/*\\\\/main resets every account of the owner.
- * @param {object} ws WebSocket connection.
- * @param {object} options
- * @param {string} options.path The path in which the message was received.
- * @param {object} options.query The query parameters used when connecting to the server.
- * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object|null} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
- * @param {string|null} options.message.amount - Amount to set, as a decimal string, or null for the amount the account started with.
- */
-service['reset-funds'] = async (ws, { message, path, query, params }) => {
-  // Implement here your business logic that reacts on messages sent from a client.
-  console.log(util.styleText('yellow', path), 'reset-funds received:', util.inspect(message, { depth: null, colors: true }));
 };
 "
 `;

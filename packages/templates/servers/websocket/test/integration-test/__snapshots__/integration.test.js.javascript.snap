@@ -502,7 +502,7 @@ operations:
     summary: Receive a request to fill an open sandbox order.
     messages:
       - $ref: '#/channels/sandboxSimulator/messages/simulateFill'
-  send-balance:
+  sendBalance:
     action: send
     channel:
       $ref: '#/channels/sandboxAccount'
@@ -511,7 +511,7 @@ operations:
       identifier such as demo/*/main.
     messages:
       - $ref: '#/channels/sandboxAccount/messages/balance'
-  reset-funds:
+  resetFunds:
     action: receive
     channel:
       $ref: '#/channels/sandboxAccount'

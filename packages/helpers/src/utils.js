@@ -158,21 +158,6 @@ const toJSStringLiteral = (text) => {
 };
 
 /**
- * Write the access to a property of an object in JavaScript code.
- * A name that is a valid identifier comes after a dot. Any other name, such as an operation id with a dash, comes in brackets.
- *
- * @example
- * toJSPropertyAccess('placeOrder') // '.placeOrder'
- * toJSPropertyAccess('place-order') // "['place-order']"
- *
- * @param {string} name - The name of the property.
- * @returns {string} The code that follows the object.
- */
-const toJSPropertyAccess = (name) => {
-  return (/^[A-Za-z_$][\w$]*$/).test(name) ? `.${name}` : `[${toJSStringLiteral(name)}]`;
-};
-
-/**
  * Write a value of the AsyncAPI document so that it can go into a block comment: every `*` + `/` pair,
  * which would end the comment, gets a backslash between the two characters.
  *
@@ -195,6 +180,5 @@ module.exports = {
   getChannelFileName,
   toSingleLine,
   toJSStringLiteral,
-  toJSPropertyAccess,
   escapeCommentEnd
 };

@@ -4,7 +4,7 @@ exports[`ExampleExchange component percent-encodes the value that fills a parame
 "  '/accounts/{accountId}': {
     path: '/accounts/demo%2Fmain',
     messages: [
-      'TODO: replace with a message for reset-funds', // reset-funds
+      'TODO: replace with a message for resetFunds', // resetFunds
     ],
   },
 "

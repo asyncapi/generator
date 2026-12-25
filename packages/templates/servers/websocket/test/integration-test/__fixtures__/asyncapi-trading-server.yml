@@ -180,7 +180,7 @@ operations:
     messages:
       - $ref: '#/channels/sandboxSimulator/messages/simulateFill'
 
-  send-balance:
+  sendBalance:
     action: send
     channel:
       $ref: '#/channels/sandboxAccount'
@@ -188,7 +188,7 @@ operations:
     messages:
       - $ref: '#/channels/sandboxAccount/messages/balance'
 
-  reset-funds:
+  resetFunds:
     action: receive
     channel:
       $ref: '#/channels/sandboxAccount'

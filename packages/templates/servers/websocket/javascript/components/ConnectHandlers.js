@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { escapeCommentEnd, getMessageExamplePayloads, getOperationMessages, toJSPropertyAccess, toSingleLine } from '@asyncapi/generator-helpers';
+import { escapeCommentEnd, getMessageExamplePayloads, getOperationMessages, toSingleLine } from '@asyncapi/generator-helpers';
 
 /**
  * Picks the message that a connect handler sends: the first example payload among the messages of the operation.
@@ -22,19 +22,18 @@ function getExamplePayload(operation) {
  * @returns {string} The lines of the body.
  */
 function getHandlerBody(operation) {
-  const property = toJSPropertyAccess(operation.id());
   const payload = getExamplePayload(operation);
   if (payload === undefined) {
     return `  // Implement here your business logic that sends messages to a client after it connects.
   // The AsyncAPI document has no example of a message for this operation, so nothing is sent yet. Send a message like this:
   // const schemas = await compileOperationSchemas();
-  // sendOperations${property}(message, ws, schemas${property});`;
+  // sendOperations.${operation.id()}(message, ws, schemas.${operation.id()});`;
   }
   return `  const schemas = await compileOperationSchemas();
   // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
   const message = ${JSON.stringify(payload)};
   // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
-  sendOperations${property}(message, ws, schemas${property});`;
+  sendOperations.${operation.id()}(message, ws, schemas.${operation.id()});`;
 }
 
 /**
@@ -55,7 +54,7 @@ export function ConnectHandlers({ operations }) {
  * ${escapeCommentEnd(toSingleLine(operation.summary() || operation.description() || '').trim())}
  * @param {object} ws WebSocket connection.
  */
-service${toJSPropertyAccess(operation.id())} = async (ws) => {
+service.${operation.id()} = async (ws) => {
 ${getHandlerBody(operation)}
 };`}
       </Text>

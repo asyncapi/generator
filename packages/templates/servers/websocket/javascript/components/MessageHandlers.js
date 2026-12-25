@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { escapeCommentEnd, getJSDocParam, getJSDocType, getOperationMessages, toJSPropertyAccess, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
+import { escapeCommentEnd, getJSDocParam, getJSDocType, getOperationMessages, toJSStringLiteral, toSingleLine } from '@asyncapi/generator-helpers';
 
 /**
  * Builds the JSDoc `@param` lines for the properties of a message's payload schema.
@@ -64,7 +64,7 @@ export function MessageHandlers({ operations }) {
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.${messageDocs}
  */
-service${toJSPropertyAccess(operation.id())} = async (ws, { message, path, query, params }) => {
+service.${operation.id()} = async (ws, { message, path, query, params }) => {
   // Implement here your business logic that reacts on messages sent from a client.
   console.log(util.styleText('yellow', path), ${toJSStringLiteral(`${operation.id()} received:`)}, util.inspect(message, { depth: null, colors: true }));
 };`}

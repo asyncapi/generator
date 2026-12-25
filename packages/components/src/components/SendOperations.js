@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { toJSPropertyAccess, toSnakeCase } from '@asyncapi/generator-helpers';
+import { toSnakeCase } from '@asyncapi/generator-helpers';
 import { unsupportedLanguage, invalidClientName, invalidOperation } from '../utils/ErrorHandling';
 
 /**
@@ -137,7 +137,7 @@ async ${methodName}(message){
  * @throws {Error} If message validation fails against all schemas
  */
 static ${methodName}(message, socket, schemas) {
-  return sendOperations${toJSPropertyAccess(methodName)}(message, socket, schemas);
+  return sendOperations.${methodName}(message, socket, schemas);
 }`
     };
   },

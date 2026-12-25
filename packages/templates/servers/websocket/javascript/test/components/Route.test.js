@@ -45,8 +45,8 @@ describe('Route component', () => {
     expect(renderRoute('marketData')).toContain('await dispatchMessage(ws, services[\'market-data\'], [\'manageSubscription\'], { message: msg, path, query, params });');
   });
 
-  test('writes an operation id that is not a valid identifier as a string', () => {
-    expect(renderRoute('sandboxAccount')).toContain('await dispatchMessage(ws, services[\'sandbox-account\'], [\'reset-funds\'], { message: msg, path, query, params });');
+  test('writes the receive operation id of the sandbox account channel as a string', () => {
+    expect(renderRoute('sandboxAccount')).toContain('await dispatchMessage(ws, services[\'sandbox-account\'], [\'resetFunds\'], { message: msg, path, query, params });');
   });
 
   test('renders no message listener for a channel that only sends', () => {
@@ -68,7 +68,7 @@ describe('Route component', () => {
     expect(renderRoute('sandboxSimulator')).toMatchSnapshot();
   });
 
-  test('calls a handler whose operation id is not a valid identifier in brackets', () => {
+  test('renders the route of a channel with a parameter in its address', () => {
     expect(renderRoute('sandboxAccount')).toMatchSnapshot();
   });
 

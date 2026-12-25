@@ -36,14 +36,6 @@ describe('Testing of SendOperationsModule function', () => {
     expect(render(<SendOperationsModule language="javascript" />)).toBe(empty);
   });
 
-  // No fixture: an operation id that is not a valid identifier in the shared fixture would end up in every other snapshot of this package.
-  test('writes an operation id that is not a valid identifier in brackets and as a string', () => {
-    const result = render(
-      <SendOperationsModule language="javascript" sendOperations={[{ id: () => 'send-balance' }]} />
-    );
-    expect(result).toContain('sendOperations[\'send-balance\'] = (message, socket, schemas) => validateAndSend(\'send-balance\', message, socket, schemas);');
-  });
-
   test('throws for an operation without an id', () => {
     expect(() => render(<SendOperationsModule language="javascript" sendOperations={[{ id: () => '' }]} />))
       .toThrow(/Invalid AsyncAPI operation/);

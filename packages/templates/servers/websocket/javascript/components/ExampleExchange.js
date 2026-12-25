@@ -1,5 +1,5 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { getMessageExamplePayloads, getOperationMessages, getRoutePath, toJSStringLiteral } from '@asyncapi/generator-helpers';
+import { getMessageExamplePayloads, getOperationMessages, getParameterExampleValue, getRoutePath, toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
  * Picks the message that the example sends for one receive operation:
@@ -18,8 +18,7 @@ function exampleMessage(operation) {
 }
 
 /**
- * Fills the parameters of a channel address with a value the example can connect with:
- * the default of the parameter, else its first example, else its first allowed value, else its own name.
+ * Fills the parameters of a channel address with a value the example can connect with, which `getParameterExampleValue` gives.
  * The value is percent-encoded, so a character such as `?` or `/` stays part of the value.
  *
  * @param {string} address - The address of the channel, as in `/rooms/{roomId}`.
@@ -27,26 +26,24 @@ function exampleMessage(operation) {
  * @returns {string} The address with a value in place of every parameter.
  */
 function fillParameters(address, parameters) {
-  return parameters.reduce((filled, parameter) => {
-    // Why: the Parser gives the `default`, `examples` and `enum` of an AsyncAPI 3 Parameter Object through `schema()`.
-    const schema = parameter.schema();
-    const value = schema.default() ?? schema.examples()?.[0] ?? schema.enum()?.[0] ?? parameter.id();
-    return filled.replaceAll(`{${parameter.id()}}`, encodeURIComponent(value));
-  }, address);
+  return parameters.reduce(
+    (filled, parameter) => filled.replaceAll(`{${parameter.id()}}`, encodeURIComponent(getParameterExampleValue(parameter))),
+    address
+  );
 }
 
 /**
- * Renders the entry of one channel in the `channels` object of `example.js`, under the route path of the channel:
+ * Renders the entry of one endpoint in the `channels` object of `example.js`, under the route path of the endpoint:
  * a path the example can connect to, with a value in place of every parameter of the route path,
- * and one message for every receive operation of the channel.
+ * and one message for every receive operation of the endpoint.
  * Each message is on its own line, followed by the name of the operation it is for.
- * The example sends these messages as soon as it connects to the channel.
+ * The example sends these messages as soon as it connects to the endpoint.
  *
  * @param {object} props - Component props.
- * @param {string} [props.pathname] - The pathname of the server, which the path of the channel starts with.
- * @param {string} props.address - The address of the channel.
- * @param {object[]} [props.parameters] - The AsyncAPI parameters of the channel. The path to connect to has a value in place of each.
- * @param {object[]} props.receiveOperations - The receive operations of the channel, in document order.
+ * @param {string} [props.pathname] - The pathname of the server, which the path of the endpoint starts with.
+ * @param {string} props.address - The address of the endpoint.
+ * @param {object[]} [props.parameters] - The AsyncAPI parameters of the channels of the endpoint. The path to connect to has a value in place of each.
+ * @param {object[]} props.receiveOperations - The receive operations of the endpoint, one channel after another.
  * @returns {JSX.Element} A `Text` component with the `'<route path>': { path: '<path>', messages: [<messages>] },` entry.
  */
 export function ExampleExchange({ pathname, address, parameters = [], receiveOperations }) {

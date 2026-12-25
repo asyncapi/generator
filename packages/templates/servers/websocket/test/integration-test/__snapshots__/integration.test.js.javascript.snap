@@ -52,7 +52,7 @@ exports[`WebSocket Servers Integration Tests JavaScript Server generate server f
 
 Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.
 
-Every channel is a separate WebSocket connection: the path a client connects to selects the channel.
+The path a client connects to selects the channel. Two health channels share \`/health\`, so one connection carries both.
 
 ## Run the server
 
@@ -101,8 +101,8 @@ info:
     from the perspective of the server.
 
 
-    Every channel is a separate WebSocket connection: the path a client connects
-    to selects the channel.
+    The path a client connects to selects the channel. Two health channels share
+    \`/health\`, so one connection carries both.
 defaultContentType: application/json
 servers:
   production:
@@ -378,6 +378,66 @@ channels:
             reqid:
               type: integer
               description: Identifier chosen by the client, repeated in the answer.
+  healthPing:
+    address: /health
+    description: Ping of the exchange. This channel shares \`/health\` with healthHeartbeat.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      healthPing:
+        payload:
+          type: object
+          discriminator: event
+          required:
+            - event
+          properties:
+            event:
+              type: string
+              const: healthPing
+        examples:
+          - payload:
+              event: healthPing
+      healthPong:
+        payload:
+          type: object
+          properties:
+            event:
+              type: string
+              const: healthPong
+        examples:
+          - payload:
+              event: healthPong
+  healthHeartbeat:
+    address: /health
+    description: Heartbeat of the exchange. This channel shares \`/health\` with healthPing.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      healthHeartbeat:
+        payload:
+          type: object
+          discriminator: event
+          required:
+            - event
+          properties:
+            event:
+              type: string
+              const: healthHeartbeat
+        examples:
+          - payload:
+              event: healthHeartbeat
+      healthStatus:
+        payload:
+          type: object
+          properties:
+            status:
+              type: string
+              enum:
+                - online
+                - maintenance
+        examples:
+          - payload:
+              status: online
   sandboxSimulator:
     address: /simulator
     description: >-
@@ -520,6 +580,34 @@ operations:
       such as demo/*/main resets every account of the owner.
     messages:
       - $ref: '#/channels/sandboxAccount/messages/resetFunds'
+  receiveHealthPing:
+    action: receive
+    channel:
+      $ref: '#/channels/healthPing'
+    summary: Receive a health ping from the client.
+    messages:
+      - $ref: '#/channels/healthPing/messages/healthPing'
+  sendHealthPong:
+    action: send
+    channel:
+      $ref: '#/channels/healthPing'
+    summary: Send a health pong when a client connects.
+    messages:
+      - $ref: '#/channels/healthPing/messages/healthPong'
+  receiveHealthHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/healthHeartbeat'
+    summary: Receive a health heartbeat from the client.
+    messages:
+      - $ref: '#/channels/healthHeartbeat/messages/healthHeartbeat'
+  sendHealthStatus:
+    action: send
+    channel:
+      $ref: '#/channels/healthHeartbeat'
+    summary: Send the health status when a client connects.
+    messages:
+      - $ref: '#/channels/healthHeartbeat/messages/healthStatus'
 components:
   securitySchemes:
     apiKey:
@@ -777,6 +865,54 @@ components:
             description: >-
               Amount to set, as a decimal string, or null for the amount the
               account started with.
+    healthPing:
+      payload:
+        type: object
+        discriminator: event
+        required:
+          - event
+        properties:
+          event:
+            type: string
+            const: healthPing
+      examples:
+        - payload:
+            event: healthPing
+    healthPong:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: healthPong
+      examples:
+        - payload:
+            event: healthPong
+    healthHeartbeat:
+      payload:
+        type: object
+        discriminator: event
+        required:
+          - event
+        properties:
+          event:
+            type: string
+            const: healthHeartbeat
+      examples:
+        - payload:
+            event: healthHeartbeat
+    healthStatus:
+      payload:
+        type: object
+        properties:
+          status:
+            type: string
+            enum:
+              - online
+              - maintenance
+      examples:
+        - payload:
+            status: online
   schemas:
     reqid:
       type: integer
@@ -827,6 +963,13 @@ const channels = {
       '{\\"event\\":\\"newOrder\\",\\"clientOrderId\\":\\"my-order-1\\",\\"symbol\\":\\"btcusd\\",\\"side\\":\\"buy\\",\\"type\\":\\"limit\\",\\"quantity\\":\\"0.5\\",\\"price\\":\\"54350.40\\"}', // placeOrder
       '{\\"orderId\\":1029384756}', // cancelOrder
       '{\\"event\\":\\"ping\\",\\"reqid\\":42}', // receivePing
+    ],
+  },
+  '/v2/health': {
+    path: '/v2/health',
+    messages: [
+      '{\\"event\\":\\"healthPing\\"}', // receiveHealthPing
+      '{\\"event\\":\\"healthHeartbeat\\"}', // receiveHealthHeartbeat
     ],
   },
 };
@@ -910,6 +1053,78 @@ if (channel) {
   console.error(routePaths.length ? \`There is no channel \${path}. The server has: \${routePaths.join(', ')}\` : 'The server has no channel to connect to.');
   process.exitCode = 1;
 }
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: health-heartbeat.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send the health status when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendHealthStatus = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"status\\":\\"online\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendHealthStatus(message, ws, schemas.sendHealthStatus);
+};
+
+/**
+ * Receive a health heartbeat from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ */
+service.receiveHealthHeartbeat = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'receiveHealthHeartbeat received:', util.inspect(message, { depth: null, colors: true }));
+};
+"
+`;
+
+exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: health-ping.js 1`] = `
+"const util = require('util');
+const { compileOperationSchemas } = require('../../lib/schemas');
+const sendOperations = require('../../lib/sendOperations');
+
+const service = module.exports = {};
+
+/**
+ * Send a health pong when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendHealthPong = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"event\\":\\"healthPong\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendHealthPong(message, ws, schemas.sendHealthPong);
+};
+
+/**
+ * Receive a health ping from the client.
+ * @param {object} ws WebSocket connection.
+ * @param {object} options
+ * @param {string} options.path The path in which the message was received.
+ * @param {object} options.query The query parameters used when connecting to the server.
+ * @param {object} options.params The values of the parameters in the path of the channel, by name.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {string} options.message.event
+ */
+service.receiveHealthPing = async (ws, { message, path, query, params }) => {
+  // Implement here your business logic that reacts on messages sent from a client.
+  console.log(util.styleText('yellow', path), 'receiveHealthPing received:', util.inspect(message, { depth: null, colors: true }));
+};
 "
 `;
 
@@ -1073,6 +1288,8 @@ const receiveOperations = [
   { id: 'placeOrder', discriminators: [{ key: 'event', value: 'newOrder' }] },
   { id: 'cancelOrder', discriminators: [null] },
   { id: 'receivePing', discriminators: [{ key: 'event', value: 'ping' }] },
+  { id: 'receiveHealthPing', discriminators: [{ key: 'event', value: 'healthPing' }] },
+  { id: 'receiveHealthHeartbeat', discriminators: [{ key: 'event', value: 'healthHeartbeat' }] },
 ];
 
 /**
@@ -1248,7 +1465,7 @@ Object {
     "@asyncapi/keeper": Any<String>,
     "ws": "^8",
   },
-  "description": "Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.  Every channel is a separate WebSocket connection: the path a client connects to selects the channel.",
+  "description": "Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.  The path a client connects to selects the channel. Two health channels share \`/health\`, so one connection carries both.",
   "engines": Object {
     "node": ">=22.1.0",
   },
@@ -1269,6 +1486,8 @@ const services = {
   'system-status': require('./services/system-status'),
   'market-data': require('./services/market-data'),
   'order-entry': require('./services/order-entry'),
+  'health-ping': require('./services/health-ping'),
+  'health-heartbeat': require('./services/health-heartbeat'),
 };
 
 /**
@@ -1331,6 +1550,22 @@ routes.set(\\"/v2/orders\\", async (ws, { path, query, params }) => {
   });
 
   await services['order-entry'].sendExecutionReport(ws);
+});
+
+routes.set(\\"/v2/health\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  const service = { ...services['health-ping'], ...services['health-heartbeat'] };
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
+    await dispatchMessage(ws, service, ['receiveHealthPing', 'receiveHealthHeartbeat'], { message: msg, path, query, params });
+  });
+
+  await service.sendHealthPong(ws);
+  await service.sendHealthStatus(ws);
 });
 
 module.exports = routes;
@@ -1455,6 +1690,32 @@ sendOperations.streamTrades = (message, socket, schemas) => validateAndSend('str
  * @throws {Error} If message validation fails against all schemas
  */
 sendOperations.sendExecutionReport = (message, socket, schemas) => validateAndSend('sendExecutionReport', message, socket, schemas);
+
+/**
+ * Sends a sendHealthPong message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendHealthPong = (message, socket, schemas) => validateAndSend('sendHealthPong', message, socket, schemas);
+
+/**
+ * Sends a sendHealthStatus message over a WebSocket connection, after the message is validated against the schemas of the operation.
+ *
+ * @param {Object} message - The message payload to send. Should match the schema defined in the AsyncAPI document.
+ * @param {WebSocket} socket - The WebSocket connection to use.
+ * @param {Array<function>} [schemas] - Array of compiled schema validator functions for this operation. Without them the message is sent unchecked.
+ * @returns {Object} { isValid: true } once the message has been sent.
+ * @throws {TypeError} If message cannot be stringified to JSON
+ * @throws {Error} If WebSocket connection is not in OPEN state
+ * @throws {Error} If message validation fails against all schemas
+ */
+sendOperations.sendHealthStatus = (message, socket, schemas) => validateAndSend('sendHealthStatus', message, socket, schemas);
 
 module.exports = sendOperations;
 "

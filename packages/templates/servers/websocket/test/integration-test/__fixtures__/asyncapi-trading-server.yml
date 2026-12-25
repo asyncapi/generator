@@ -6,7 +6,7 @@ info:
   description: |
     Real-time market data and order entry for the Harbor exchange, described from the perspective of the server.
 
-    Every channel is a separate WebSocket connection: the path a client connects to selects the channel.
+    The path a client connects to selects the channel. Two health channels share `/health`, so one connection carries both.
 
 servers:
   production:
@@ -72,6 +72,28 @@ channels:
         $ref: '#/components/messages/ping'
       pong:
         $ref: '#/components/messages/pong'
+
+  healthPing:
+    address: /health
+    description: Ping of the exchange. This channel shares `/health` with healthHeartbeat.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      healthPing:
+        $ref: '#/components/messages/healthPing'
+      healthPong:
+        $ref: '#/components/messages/healthPong'
+
+  healthHeartbeat:
+    address: /health
+    description: Heartbeat of the exchange. This channel shares `/health` with healthPing.
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      healthHeartbeat:
+        $ref: '#/components/messages/healthHeartbeat'
+      healthStatus:
+        $ref: '#/components/messages/healthStatus'
 
   sandboxSimulator:
     address: /simulator
@@ -195,6 +217,38 @@ operations:
     summary: Receive a request to reset the test funds of the account. An identifier such as demo/*/main resets every account of the owner.
     messages:
       - $ref: '#/channels/sandboxAccount/messages/resetFunds'
+
+  receiveHealthPing:
+    action: receive
+    channel:
+      $ref: '#/channels/healthPing'
+    summary: Receive a health ping from the client.
+    messages:
+      - $ref: '#/channels/healthPing/messages/healthPing'
+
+  sendHealthPong:
+    action: send
+    channel:
+      $ref: '#/channels/healthPing'
+    summary: Send a health pong when a client connects.
+    messages:
+      - $ref: '#/channels/healthPing/messages/healthPong'
+
+  receiveHealthHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/healthHeartbeat'
+    summary: Receive a health heartbeat from the client.
+    messages:
+      - $ref: '#/channels/healthHeartbeat/messages/healthHeartbeat'
+
+  sendHealthStatus:
+    action: send
+    channel:
+      $ref: '#/channels/healthHeartbeat'
+    summary: Send the health status when a client connects.
+    messages:
+      - $ref: '#/channels/healthHeartbeat/messages/healthStatus'
 
 components:
   securitySchemes:
@@ -415,6 +469,54 @@ components:
           amount:
             type: [string, 'null']
             description: Amount to set, as a decimal string, or null for the amount the account started with.
+
+    healthPing:
+      payload:
+        type: object
+        discriminator: event
+        required: [event]
+        properties:
+          event:
+            type: string
+            const: healthPing
+      examples:
+        - payload:
+            event: healthPing
+
+    healthPong:
+      payload:
+        type: object
+        properties:
+          event:
+            type: string
+            const: healthPong
+      examples:
+        - payload:
+            event: healthPong
+
+    healthHeartbeat:
+      payload:
+        type: object
+        discriminator: event
+        required: [event]
+        properties:
+          event:
+            type: string
+            const: healthHeartbeat
+      examples:
+        - payload:
+            event: healthHeartbeat
+
+    healthStatus:
+      payload:
+        type: object
+        properties:
+          status:
+            type: string
+            enum: [online, maintenance]
+      examples:
+        - payload:
+            status: online
 
   schemas:
     reqid:

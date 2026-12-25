@@ -1,5 +1,5 @@
 import { File } from '@asyncapi/generator-react-sdk';
-import { getClientName, getServerUrl, getServer, getServerChannels, getInfo, getTitle } from '@asyncapi/generator-helpers';
+import { getClientName, getServerUrl, getServer, getServerEndpoints, getInfo, getTitle } from '@asyncapi/generator-helpers';
 import { FileHeaderInfo, DependencyProvider } from '@asyncapi/generator-components';
 import { ClientClass } from '../components/ClientClass';
 
@@ -18,7 +18,7 @@ export default function ({ asyncapi, params }) {
   const title = getTitle(asyncapi);
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
   const serverUrl = getServerUrl(server);
-  const channels = getServerChannels(server);
+  const endpoints = getServerEndpoints(server);
   const sendOperations = asyncapi.operations().filterBySend();
   const receiveOperations = asyncapi.operations().filterByReceive();
   return (
@@ -36,7 +36,7 @@ export default function ({ asyncapi, params }) {
           'const { parseMessage, routeMessage } = require(\'./messageRouter\');'
         ]}
       />
-      <ClientClass clientName={clientName} serverUrl={serverUrl} channels={channels} title={title} sendOperations={sendOperations} receiveOperations={receiveOperations} />
+      <ClientClass clientName={clientName} serverUrl={serverUrl} endpoints={endpoints} title={title} sendOperations={sendOperations} receiveOperations={receiveOperations} />
     </File>
   );
 }

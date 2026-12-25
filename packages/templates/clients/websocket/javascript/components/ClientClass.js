@@ -4,13 +4,13 @@ import { CloseConnection, RegisterMessageHandler, RegisterErrorHandler, SendOper
 import { ModuleExport } from './ModuleExport';
 import { RegisterReceiveOperations } from './RegisterReceiveOperations';
 
-export function ClientClass({ clientName, serverUrl, channels, title, sendOperations, receiveOperations }) {
+export function ClientClass({ clientName, serverUrl, endpoints, title, sendOperations, receiveOperations }) {
   return (
     <Text>
       <Text newLines={2}>
         {`class ${clientName} {`}
       </Text>
-      <Constructor serverUrl={serverUrl} channels={channels} />
+      <Constructor serverUrl={serverUrl} endpoints={endpoints} />
       <Connect language="javascript" title={title} />
       <RegisterMessageHandler 
         language="javascript" 

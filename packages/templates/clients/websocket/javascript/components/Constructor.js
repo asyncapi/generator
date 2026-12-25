@@ -2,24 +2,31 @@ import { Text } from '@asyncapi/generator-react-sdk';
 import { toJSStringLiteral } from '@asyncapi/generator-helpers';
 
 /**
- * Renders the constructor of the client. It sets the URL of the server and the address of every channel of the server,
- * which `connect(channel, parameters)` of the client adds to the URL.
+ * Renders the constructor of the client. It sets the URL of the server and, for every channel of the server, its address
+ * and the ids of the operations of its endpoint. `connect(channel, parameters)` of the client adds the address to the URL.
+ * Channels that share an address are one endpoint, so each of them gets the operation ids of all of them.
  *
  * @param {object} props - Component props.
  * @param {string} props.serverUrl - The URL of the server, which the client connects to by default.
- * @param {object[]} [props.channels] - The AsyncAPI channels of the server that have an address.
+ * @param {object[]} [props.endpoints] - The endpoints of the server, as `getServerEndpoints` returns them.
  * @returns {JSX.Element} A `Text` component with the constructor.
  */
-export function Constructor({ serverUrl, channels = [] }) {
+export function Constructor({ serverUrl, endpoints = [] }) {
   // Why: server-variable defaults are user-controlled and may contain quotes,
   // backslashes or line breaks. Serialize the URL as a JS string literal so the
   // generated client stays syntactically valid and cannot be injected into.
   const serverUrlLiteral = JSON.stringify(String(serverUrl));
-  // The names and the addresses of the channels come from the document too, so they are written as string literals.
-  const channelAddresses = channels
-    .map((channel) => `\n    [${toJSStringLiteral(channel.id())}, ${toJSStringLiteral(channel.address())}],`)
+  // The channel names, the addresses and the operation ids come from the document too, so they are written as string literals.
+  const toIdList = (operations) => `[${operations.map((operation) => toJSStringLiteral(operation.id())).join(', ')}]`;
+  const channelEntries = endpoints
+    .flatMap(({ address, channels, sendOperations, receiveOperations }) => channels.map((channel) => `
+    [${toJSStringLiteral(channel.id())}, {
+      address: ${toJSStringLiteral(address)},
+      sendOperationIds: ${toIdList(sendOperations)},
+      receiveOperationIds: ${toIdList(receiveOperations)},
+    }],`))
     .join('');
-  const channelAddressesMap = channels.length > 0 ? `new Map([${channelAddresses}\n  ])` : 'new Map()';
+  const channelsMap = channelEntries ? `new Map([${channelEntries}\n  ])` : 'new Map()';
 
   return (
     <Text indent={2}>
@@ -35,7 +42,7 @@ export function Constructor({ serverUrl, channels = [] }) {
 */
 constructor(url, throwSendErrors = true) {
   this.url = url || ${serverUrlLiteral};
-  this.channelAddresses = ${channelAddressesMap}; // The address of each channel of the server, by channel name
+  this.channels = ${channelsMap}; // The address and the operation ids of each channel of the server, by channel name
   this.websocket = null;
   this.messageHandlers = [];
   this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id

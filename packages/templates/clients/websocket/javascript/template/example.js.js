@@ -1,5 +1,5 @@
 import { File } from '@asyncapi/generator-react-sdk';
-import { getClientName, getServer, getServerChannels, lowerFirst } from '@asyncapi/generator-helpers';
+import { getClientName, getServer, getServerEndpoints, lowerFirst } from '@asyncapi/generator-helpers';
 import { Imports, Handlers, OutgoingProcessor } from '@asyncapi/generator-components';
 import { Main } from '../components/Main';
 
@@ -14,12 +14,15 @@ import { Main } from '../components/Main';
 export default function ({ asyncapi, params }) {
   const clientName = getClientName(asyncapi, params.appendClientSuffix, params.customClientName);
   const instanceName = lowerFirst(clientName);
-  const operations = asyncapi.operations();
-  const sendOps = operations.filterBySend();
-  const receiveOps = operations.filterByReceive();
+  // The example uses one connection, so it takes the operations of one endpoint: the first one it can send to,
+  // else the first one.
+  const endpoints = getServerEndpoints(getServer(asyncapi.servers(), params.server));
+  const endpoint = endpoints.find((item) => item.sendOperations.length > 0) || endpoints[0];
+  const sendOps = endpoint ? endpoint.sendOperations : [];
+  const receiveOps = endpoint ? endpoint.receiveOperations : [];
   const hasSend = sendOps.length > 0;
-  // The example connects to the first channel of the server.
-  const channel = getServerChannels(getServer(asyncapi.servers(), params.server))[0];
+  // A channel at / has the URL of the client itself.
+  const channel = endpoint && endpoint.address !== '/' ? endpoint.channels[0] : undefined;
 
   return (
     <File name={params.exampleFileName}>

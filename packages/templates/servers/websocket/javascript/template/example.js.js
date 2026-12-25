@@ -1,10 +1,10 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
-import { getServer, getServerChannels, getServerPathname } from '@asyncapi/generator-helpers';
+import { getServer, getServerEndpoints, getServerPathname } from '@asyncapi/generator-helpers';
 import { ExampleExchange } from '../components/ExampleExchange';
 
 /**
  * Generates `example.js`, an interactive client script that talks to the running generated server:
- * it connects to one channel, sends one message for every operation the server receives on it,
+ * it connects to one endpoint, sends one message for every operation the server receives on it,
  * then sends every line typed in the terminal and prints the answers.
  *
  * @param {object} context - Template render context.
@@ -16,11 +16,11 @@ import { ExampleExchange } from '../components/ExampleExchange';
 export default function ({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
   const pathname = getServerPathname(server);
-  // The same channels that have a route in the generated server.
-  const channels = getServerChannels(server);
+  // The same endpoints that have a route in the generated server.
+  const endpoints = getServerEndpoints(server);
 
-  const exchanges = channels.map((channel) => (
-    <ExampleExchange pathname={pathname} address={channel.address()} parameters={channel.parameters().all()} receiveOperations={channel.operations().filterByReceive()} />
+  const exchanges = endpoints.map((endpoint) => (
+    <ExampleExchange pathname={pathname} address={endpoint.address} parameters={endpoint.parameters} receiveOperations={endpoint.receiveOperations} />
   ));
 
   return (

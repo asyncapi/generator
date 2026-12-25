@@ -1,11 +1,13 @@
 import { Text } from '@asyncapi/generator-react-sdk';
-import { toCamelCase, upperFirst } from '@asyncapi/generator-helpers';
+import { getParameterExampleValue, toCamelCase, upperFirst } from '@asyncapi/generator-helpers';
 import { OpenConnection, Close, SendInvocations } from '@asyncapi/generator-components';
 
 /**
  * Renders the JavaScript `main()` entry point for the generated WebSocket example.
  * With receive operations it registers one handler for each, which gets only the messages of its operation.
  * Without them it registers `myMessageHandler`, which gets every message.
+ * With send operations it sends their messages and closes the connection.
+ * Without them it closes nothing, so the open connection keeps the example running until it is stopped.
  *
  * @param {Object} props - Component props.
  * @param {string} props.clientName - Name of the generated client class.
@@ -19,14 +21,9 @@ import { OpenConnection, Close, SendInvocations } from '@asyncapi/generator-comp
 export function Main({ clientName, instanceName, sendOps, receiveOps, channel }) {
   // A channel at / has the URL of the client itself, so connect() needs no channel for it.
   const connectsToChannel = Boolean(channel) && channel.address() !== '/';
-  // A value the example can connect with for each parameter in the address of the channel:
-  // the default of the parameter, else its first example, else its first allowed value, else its own name.
+  // A value the example can connect with for each parameter in the address of the channel.
   const parameters = connectsToChannel
-    ? Object.fromEntries(channel.parameters().all().map((parameter) => {
-      // Why: the Parser gives the `default`, `examples` and `enum` of an AsyncAPI 3 Parameter Object through `schema()`.
-      const schema = parameter.schema();
-      return [parameter.id(), schema.default() ?? schema.examples()?.[0] ?? schema.enum()?.[0] ?? parameter.id()];
-    }))
+    ? Object.fromEntries(channel.parameters().all().map((parameter) => [parameter.id(), getParameterExampleValue(parameter)]))
     : undefined;
   const hasSend = Array.isArray(sendOps) && sendOps.length > 0;
   const hasReceive = Array.isArray(receiveOps) && receiveOps.length > 0;
@@ -59,10 +56,17 @@ export function Main({ clientName, instanceName, sendOps, receiveOps, channel })
       {hasSend && (
         <SendInvocations language="javascript" instanceName={instanceName} sendOps={sendOps} />
       )}
+      {!hasSend && (
+        <Text indent={4}>{'// Nothing to send. The open connection keeps the example running until you stop it, for example with Ctrl+C.'}</Text>
+      )}
       <Text indent={2}>{'} catch (error) {'}</Text>
       <Text indent={4}>{'console.error(\'Failed to connect to WebSocket:\', error.message);'}</Text>
-      <Text indent={2}>{'} finally {'}</Text>
-      <Close language="javascript" instanceName={instanceName} />
+      {hasSend && (
+        <Text indent={2}>{'} finally {'}</Text>
+      )}
+      {hasSend && (
+        <Close language="javascript" instanceName={instanceName} />
+      )}
       <Text indent={2}>{'}'}</Text>
       <Text newLines={2}>{'}'}</Text>
       <Text>{'main();'}</Text>

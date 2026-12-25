@@ -55,6 +55,8 @@ Without arguments it connects to the URL of the client.
 
 With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
 
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
 A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
@@ -237,9 +239,13 @@ class HoppscotchClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
-    this.channelAddresses = new Map([
-      ['echo', '/'],
-    ]); // The address of each channel of the server, by channel name
+    this.channels = new Map([
+      ['echo', {
+        address: '/',
+        sendOperationIds: ['sendEchoMessage'],
+        receiveOperationIds: ['handleTimeStampMessage'],
+      }],
+    ]); // The address and the operation ids of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
     this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
@@ -253,6 +259,7 @@ class HoppscotchClient {
   /**
    * Gets the URL of a channel: the URL of the client, then the address of the channel.
    * A channel at / has the URL of the client itself.
+   * A query string in the URL of the client stays after the address of the channel.
    *
    * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
    * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
@@ -263,18 +270,26 @@ class HoppscotchClient {
       if (channel === undefined) {
           return this.url;
       }
-      const address = this.channelAddresses.get(channel);
-      if (address === undefined) {
-          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+      const endpoint = this.channels.get(channel);
+      if (endpoint === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
       }
+      const { address } = endpoint;
+      const template = address.startsWith('/') ? address : \`/\${address}\`;
       // A value is percent-encoded, so a character such as / or ? stays part of the value.
-      const path = address.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+      const path = template.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
           if (parameters[name] === undefined) {
               throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
           }
           return encodeURIComponent(parameters[name]);
       });
-      return path === '/' ? this.url : \`\${this.url.replace(/\\\\/+$/, '')}\${path}\`;
+      if (path === '/') {
+          return this.url;
+      }
+      const url = new URL(this.url);
+      const query = url.search;
+      url.search = '';
+      return \`\${url.toString().replace(/\\\\/+$/, '')}\${path}\${query}\`;
   }
 
   /**
@@ -295,18 +310,22 @@ class HoppscotchClient {
       } catch (error) {
           return Promise.reject(error);
       }
-      if (this.websocket) {
-          const isOpen = this.websocket.readyState === WebSocket.OPEN;
-          const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
-          if ((isOpen || isConnecting) && url !== this._connectionUrl) {
-              return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
-          }
-          if (isOpen) {
-              return Promise.resolve();
-          }
-          if (isConnecting) {
-              return this._connectionPromise;
-          }
+      const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+      const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+      if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+          return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+      }
+      // Set for a reused connection too: the requested channel can differ and still have the same URL
+      if (channel === undefined) {
+          this._endpoint = undefined;
+      } else {
+          this._endpoint = this.channels.get(channel);
+      }
+      if (isOpen) {
+          return Promise.resolve();
+      }
+      if (isConnecting) {
+          return this._connectionPromise;
       }
       this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
@@ -326,6 +345,8 @@ class HoppscotchClient {
 
           // On receiving a message
       this.websocket.onmessage = (event) => {
+        // Read for each message: a later connect() can reuse this connection for another endpoint
+        const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
         if (this.messageHandlers.length > 0) {
           // Call custom message handlers
           this.messageHandlers.forEach(handler => {
@@ -341,7 +362,7 @@ class HoppscotchClient {
         if (this.receiveOperationHandlers?.size > 0) {
           this.compileOperationSchemas()
             .then(() => {
-              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
               if (operationId === undefined) {
                 const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
                 console.log(\`Message matches \${reason}, so no operation handler was called.\`);
@@ -490,12 +511,16 @@ class HoppscotchClient {
    * @param {Object} message - The message payload to send
    * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
    * @throws {Error} If WebSocket connection is not established
+   * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
    * @throws {Error} If schema compilation fails
    * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
    */
   async sendEchoMessage(message){
     if(!this.websocket){
       throw new Error('WebSocket connection not established. Call connect() first.');
+    }
+    if(this._endpoint && !this._endpoint.sendOperationIds.includes('sendEchoMessage')){
+      throw new Error(\`sendEchoMessage does not belong to the connected channel \${this._endpoint.address}.\`);
     }
     await this.compileOperationSchemas();
     let processedMessage = message;
@@ -817,6 +842,8 @@ Without arguments it connects to the URL of the client.
 
 With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
 
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
 A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
@@ -999,9 +1026,13 @@ class HoppscotchEchoWebSocketClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://echo-websocket.hoppscotch.io\\";
-    this.channelAddresses = new Map([
-      ['echo', '/'],
-    ]); // The address of each channel of the server, by channel name
+    this.channels = new Map([
+      ['echo', {
+        address: '/',
+        sendOperationIds: ['sendEchoMessage'],
+        receiveOperationIds: ['handleTimeStampMessage'],
+      }],
+    ]); // The address and the operation ids of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
     this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
@@ -1015,6 +1046,7 @@ class HoppscotchEchoWebSocketClient {
   /**
    * Gets the URL of a channel: the URL of the client, then the address of the channel.
    * A channel at / has the URL of the client itself.
+   * A query string in the URL of the client stays after the address of the channel.
    *
    * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
    * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
@@ -1025,18 +1057,26 @@ class HoppscotchEchoWebSocketClient {
       if (channel === undefined) {
           return this.url;
       }
-      const address = this.channelAddresses.get(channel);
-      if (address === undefined) {
-          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+      const endpoint = this.channels.get(channel);
+      if (endpoint === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
       }
+      const { address } = endpoint;
+      const template = address.startsWith('/') ? address : \`/\${address}\`;
       // A value is percent-encoded, so a character such as / or ? stays part of the value.
-      const path = address.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+      const path = template.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
           if (parameters[name] === undefined) {
               throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
           }
           return encodeURIComponent(parameters[name]);
       });
-      return path === '/' ? this.url : \`\${this.url.replace(/\\\\/+$/, '')}\${path}\`;
+      if (path === '/') {
+          return this.url;
+      }
+      const url = new URL(this.url);
+      const query = url.search;
+      url.search = '';
+      return \`\${url.toString().replace(/\\\\/+$/, '')}\${path}\${query}\`;
   }
 
   /**
@@ -1057,18 +1097,22 @@ class HoppscotchEchoWebSocketClient {
       } catch (error) {
           return Promise.reject(error);
       }
-      if (this.websocket) {
-          const isOpen = this.websocket.readyState === WebSocket.OPEN;
-          const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
-          if ((isOpen || isConnecting) && url !== this._connectionUrl) {
-              return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
-          }
-          if (isOpen) {
-              return Promise.resolve();
-          }
-          if (isConnecting) {
-              return this._connectionPromise;
-          }
+      const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+      const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+      if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+          return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+      }
+      // Set for a reused connection too: the requested channel can differ and still have the same URL
+      if (channel === undefined) {
+          this._endpoint = undefined;
+      } else {
+          this._endpoint = this.channels.get(channel);
+      }
+      if (isOpen) {
+          return Promise.resolve();
+      }
+      if (isConnecting) {
+          return this._connectionPromise;
       }
       this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
@@ -1088,6 +1132,8 @@ class HoppscotchEchoWebSocketClient {
 
           // On receiving a message
       this.websocket.onmessage = (event) => {
+        // Read for each message: a later connect() can reuse this connection for another endpoint
+        const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
         if (this.messageHandlers.length > 0) {
           // Call custom message handlers
           this.messageHandlers.forEach(handler => {
@@ -1103,7 +1149,7 @@ class HoppscotchEchoWebSocketClient {
         if (this.receiveOperationHandlers?.size > 0) {
           this.compileOperationSchemas()
             .then(() => {
-              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
               if (operationId === undefined) {
                 const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
                 console.log(\`Message matches \${reason}, so no operation handler was called.\`);
@@ -1252,12 +1298,16 @@ class HoppscotchEchoWebSocketClient {
    * @param {Object} message - The message payload to send
    * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
    * @throws {Error} If WebSocket connection is not established
+   * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
    * @throws {Error} If schema compilation fails
    * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
    */
   async sendEchoMessage(message){
     if(!this.websocket){
       throw new Error('WebSocket connection not established. Call connect() first.');
+    }
+    if(this._endpoint && !this._endpoint.sendOperationIds.includes('sendEchoMessage')){
+      throw new Error(\`sendEchoMessage does not belong to the connected channel \${this._endpoint.address}.\`);
     }
     await this.compileOperationSchemas();
     let processedMessage = message;
@@ -1578,6 +1628,8 @@ Without arguments it connects to the URL of the client.
 
 With \`channel\`, the name of a channel in the AsyncAPI document, it connects to the address of that channel. \`parameters\` is an object with the value of every parameter in the address, by parameter name: \`connect('rooms', { roomId: 'lobby' })\` connects to \`/rooms/lobby\` when the channel \`rooms\` is at \`/rooms/{roomId}\`.
 
+After \`connect(channel)\`, the send methods of the client instance and the handler of each receive operation are limited to the endpoint of that channel: the operations of every channel with its address. \`connect()\` without arguments stays unscoped.
+
 A client has one connection: close it before you connect to another channel.
 
 ### \`registerMessageHandler(handlerFunction)\`
@@ -1710,9 +1762,13 @@ class PostmanEchoWebSocketClientClient {
   */
   constructor(url, throwSendErrors = true) {
     this.url = url || \\"wss://ws.postman-echo.com/raw\\";
-    this.channelAddresses = new Map([
-      ['echo', '/'],
-    ]); // The address of each channel of the server, by channel name
+    this.channels = new Map([
+      ['echo', {
+        address: '/',
+        sendOperationIds: ['sendEchoMessage'],
+        receiveOperationIds: [],
+      }],
+    ]); // The address and the operation ids of each channel of the server, by channel name
     this.websocket = null;
     this.messageHandlers = [];
     this.receiveOperationHandlers = new Map(); // The handler of each receive operation, by operation id
@@ -1726,6 +1782,7 @@ class PostmanEchoWebSocketClientClient {
   /**
    * Gets the URL of a channel: the URL of the client, then the address of the channel.
    * A channel at / has the URL of the client itself.
+   * A query string in the URL of the client stays after the address of the channel.
    *
    * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
    * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
@@ -1736,18 +1793,26 @@ class PostmanEchoWebSocketClientClient {
       if (channel === undefined) {
           return this.url;
       }
-      const address = this.channelAddresses.get(channel);
-      if (address === undefined) {
-          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+      const endpoint = this.channels.get(channel);
+      if (endpoint === undefined) {
+          throw new Error(\`Channel \\"\${channel}\\" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
       }
+      const { address } = endpoint;
+      const template = address.startsWith('/') ? address : \`/\${address}\`;
       // A value is percent-encoded, so a character such as / or ? stays part of the value.
-      const path = address.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
+      const path = template.replace(/\\\\{([^{}]+)\\\\}/g, (placeholder, name) => {
           if (parameters[name] === undefined) {
               throw new Error(\`Channel \\"\${channel}\\" needs a value for the parameter \\"\${name}\\" of its address \${address}\`);
           }
           return encodeURIComponent(parameters[name]);
       });
-      return path === '/' ? this.url : \`\${this.url.replace(/\\\\/+$/, '')}\${path}\`;
+      if (path === '/') {
+          return this.url;
+      }
+      const url = new URL(this.url);
+      const query = url.search;
+      url.search = '';
+      return \`\${url.toString().replace(/\\\\/+$/, '')}\${path}\${query}\`;
   }
 
   /**
@@ -1768,18 +1833,22 @@ class PostmanEchoWebSocketClientClient {
       } catch (error) {
           return Promise.reject(error);
       }
-      if (this.websocket) {
-          const isOpen = this.websocket.readyState === WebSocket.OPEN;
-          const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
-          if ((isOpen || isConnecting) && url !== this._connectionUrl) {
-              return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
-          }
-          if (isOpen) {
-              return Promise.resolve();
-          }
-          if (isConnecting) {
-              return this._connectionPromise;
-          }
+      const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+      const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+      if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+          return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+      }
+      // Set for a reused connection too: the requested channel can differ and still have the same URL
+      if (channel === undefined) {
+          this._endpoint = undefined;
+      } else {
+          this._endpoint = this.channels.get(channel);
+      }
+      if (isOpen) {
+          return Promise.resolve();
+      }
+      if (isConnecting) {
+          return this._connectionPromise;
       }
       this._connectionUrl = url;
       this._connectionPromise = new Promise((resolve, reject) => {
@@ -1799,6 +1868,8 @@ class PostmanEchoWebSocketClientClient {
 
           // On receiving a message
       this.websocket.onmessage = (event) => {
+        // Read for each message: a later connect() can reuse this connection for another endpoint
+        const receiveOperationIds = this._endpoint ? this._endpoint.receiveOperationIds : undefined;
         if (this.messageHandlers.length > 0) {
           // Call custom message handlers
           this.messageHandlers.forEach(handler => {
@@ -1814,7 +1885,7 @@ class PostmanEchoWebSocketClientClient {
         if (this.receiveOperationHandlers?.size > 0) {
           this.compileOperationSchemas()
             .then(() => {
-              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas);
+              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
               if (operationId === undefined) {
                 const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
                 console.log(\`Message matches \${reason}, so no operation handler was called.\`);
@@ -1945,12 +2016,16 @@ class PostmanEchoWebSocketClientClient {
    * @param {Object} message - The message payload to send
    * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
    * @throws {Error} If WebSocket connection is not established
+   * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
    * @throws {Error} If schema compilation fails
    * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
    */
   async sendEchoMessage(message){
     if(!this.websocket){
       throw new Error('WebSocket connection not established. Call connect() first.');
+    }
+    if(this._endpoint && !this._endpoint.sendOperationIds.includes('sendEchoMessage')){
+      throw new Error(\`sendEchoMessage does not belong to the connected channel \${this._endpoint.address}.\`);
     }
     await this.compileOperationSchemas();
     let processedMessage = message;

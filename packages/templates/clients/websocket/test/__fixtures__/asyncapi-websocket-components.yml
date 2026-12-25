@@ -92,6 +92,40 @@ channels:
       symbol:
         description: The symbol to get the ticker of.
         default: btcusd
+    messages:
+      tickerSubscription:
+        summary: Subscription to a ticker
+        payload:
+          type: object
+          required:
+            - action
+            - symbol
+          properties:
+            action:
+              type: string
+              const: subscribe
+            symbol:
+              type: string
+        examples:
+          - payload:
+              action: subscribe
+              symbol: btcusd
+      tickerUpdate:
+        summary: Latest price of a symbol
+        payload:
+          type: object
+          required:
+            - symbol
+            - price
+          properties:
+            symbol:
+              type: string
+            price:
+              type: number
+        examples:
+          - payload:
+              symbol: btcusd
+              price: 64250.5
 
 operations:
   sendMessage:
@@ -126,3 +160,19 @@ operations:
     summary: Receive notification
     messages:
       - $ref: '#/channels/testChannel/messages/testMessage'
+
+  subscribeTicker:
+    action: send
+    channel:
+      $ref: '#/channels/tickerChannel'
+    summary: Subscribe to a ticker
+    messages:
+      - $ref: '#/channels/tickerChannel/messages/tickerSubscription'
+
+  receiveTicker:
+    action: receive
+    channel:
+      $ref: '#/channels/tickerChannel'
+    summary: Receive a ticker update
+    messages:
+      - $ref: '#/channels/tickerChannel/messages/tickerUpdate'

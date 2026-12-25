@@ -52,6 +52,9 @@ exports[`OnTextMessageHandler component (integration with AsyncAPI document) ren
       else if (message != null && message.contains(\\"sendNotification\\")) {
           sendNotification(message, connection);
       }
+      else if (message != null && message.contains(\\"subscribeTicker\\")) {
+          subscribeTicker(message, connection);
+      }
       else {
           LOG.warn(\\"Handler received unrecognized message type. Falling back to default handler.\\");
           // Note: By default, we route unrecognized messages to the first operation handler.
@@ -68,5 +71,10 @@ exports[`OnTextMessageHandler component (integration with AsyncAPI document) ren
   public void sendNotification(String message, WebSocketClientConnection connection) {
       LOG.info(\\"Processing sendNotification type message: \\" + message);
       // TODO: implement processing logic for sendNotification
+  }
+
+  public void subscribeTicker(String message, WebSocketClientConnection connection) {
+      LOG.info(\\"Processing subscribeTicker type message: \\" + message);
+      // TODO: implement processing logic for subscribeTicker
   }"
 `;

@@ -7,6 +7,8 @@ exports[`ServiceRequires component requires the service file of each channel int
   'system-status': require('./services/system-status'),
   'market-data': require('./services/market-data'),
   'order-entry': require('./services/order-entry'),
+  'health-ping': require('./services/health-ping'),
+  'health-heartbeat': require('./services/health-heartbeat'),
   'sandbox-simulator': require('./services/sandbox-simulator'),
   'sandbox-account': require('./services/sandbox-account'),
 };

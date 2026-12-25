@@ -1,7 +1,7 @@
 import path from 'path';
 import { render } from '@asyncapi/generator-react-sdk';
 import { Parser, fromFile } from '@asyncapi/parser';
-import { getChannelFileName } from '@asyncapi/generator-helpers';
+import { getChannelFileName, getServerEndpoints } from '@asyncapi/generator-helpers';
 import { Route } from '../../components/Route';
 
 const parser = new Parser();
@@ -26,7 +26,7 @@ describe('Route component', () => {
     const channel = channels.get(channelId);
     const operations = channel.operations();
     return render(
-      <Route pathname={pathname} address={channel.address()} fileName={getChannelFileName(channel)} sendOperations={operations.filterBySend()} receiveOperations={operations.filterByReceive()} />
+      <Route pathname={pathname} address={channel.address()} fileNames={[getChannelFileName(channel)]} sendOperations={operations.filterBySend()} receiveOperations={operations.filterByReceive()} />
     );
   }
 
@@ -74,5 +74,22 @@ describe('Route component', () => {
 
   test('starts the route path with the pathname of the server', () => {
     expect(renderRoute('systemStatus', '/v2')).toMatchSnapshot();
+  });
+
+  test('renders one route for channels that share an address', async () => {
+    const parseResult = await fromFile(parser, asyncapiFilePath).parse();
+    const endpoint = getServerEndpoints(parseResult.document.servers().get('production')).find((item) => item.channels.length > 1);
+
+    const result = render(
+      <Route
+        pathname="/v2"
+        address={endpoint.address}
+        fileNames={endpoint.channels.map((channel) => getChannelFileName(channel))}
+        sendOperations={endpoint.sendOperations}
+        receiveOperations={endpoint.receiveOperations}
+      />
+    );
+
+    expect(result).toMatchSnapshot();
   });
 });

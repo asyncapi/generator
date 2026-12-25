@@ -5,6 +5,7 @@ import { Main } from '../../components/Main';
 
 const parser = new Parser();
 const fixtures = path.resolve(__dirname, '../../../test/__fixtures__');
+const connectsToClientUrl = 'await testClient.connect();';
 
 describe('Testing of Main component', () => {
   let channels;
@@ -43,10 +44,23 @@ describe('Testing of Main component', () => {
   });
 
   test('connects to the URL of the client when the channel is at /', () => {
-    expect(renderMain(rootChannel)).toContain('await testClient.connect();');
+    expect(renderMain(rootChannel)).toContain(connectsToClientUrl);
   });
 
   test('connects to the URL of the client when there is no channel', () => {
-    expect(renderMain(undefined)).toContain('await testClient.connect();');
+    expect(renderMain(undefined)).toContain(connectsToClientUrl);
+  });
+
+  test('a receive-only example stays connected after connect', () => {
+    const result = render(<Main clientName="TestClient" instanceName="testClient" sendOps={[]} receiveOps={[{ id: () => 'receivePing' }]} channel={undefined} />);
+    expect(result).toContain(connectsToClientUrl);
+    expect(result).not.toMatch(/finally \{\s*await testClient.close\(\);/);
+  });
+
+  test('closes the connection after the messages are sent', () => {
+    const sendOps = channels.get('testChannel').operations().filterBySend();
+    const result = render(<Main clientName="TestClient" instanceName="testClient" sendOps={sendOps} receiveOps={[]} channel={channels.get('testChannel')} />);
+    expect(sendOps.length).toBeGreaterThan(0);
+    expect(result).toMatch(/finally \{\s*await testClient.close\(\);/);
   });
 });

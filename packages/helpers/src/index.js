@@ -1,5 +1,5 @@
-const { getMessageExamples, getMessageExamplePayloads, getOperationMessages, getOperationIds } = require('./operations');
-const { getServerUrl, getServer, getServerHost, getServerPathname, getServerProtocol, getServerPort, getRoutePath, getServerChannels }  = require('./servers');
+const { getMessageExamples, getMessageExamplePayloads, getOperationMessages } = require('./operations');
+const { getServerUrl, getServer, getServerHost, getServerPathname, getServerProtocol, getServerPort, getRoutePath, getServerChannels, getServerEndpoints, getParameterExampleValue }  = require('./servers');
 const { getClientName, getInfo, toSnakeCase, toCamelCase, getTitle, lowerFirst, upperFirst, toKebabCase, getChannelFileName, toSingleLine, toJSStringLiteral, escapeCommentEnd } = require('./utils');
 const { getJSDocParam, getJSDocType } = require('./schemas');
 const { getMessageDiscriminatorData, getMessageDiscriminatorsFromOperations } = require('./discriminators');
@@ -17,6 +17,8 @@ module.exports = {
   getServerPort,
   getRoutePath,
   getServerChannels,
+  getServerEndpoints,
+  getParameterExampleValue,
   getChannelFileName,
   listFiles,
   getQueryParams,
@@ -24,7 +26,6 @@ module.exports = {
   getOperationMessages,
   getMessageExamples,
   getMessageExamplePayloads,
-  getOperationIds,
   getTitle,
   getInfo,
   toSnakeCase,

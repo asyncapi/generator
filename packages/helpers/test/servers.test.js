@@ -1,9 +1,10 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getServerUrl, getServer, getServerHost, getServerPathname, getServerProtocol, getServerPort, getRoutePath, getServerChannels } = require('@asyncapi/generator-helpers');
+const { getServerUrl, getServer, getServerHost, getServerPathname, getServerProtocol, getServerPort, getRoutePath, getServerChannels, getServerEndpoints, getParameterExampleValue } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
+const sharedAddressFilePath = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-shared-address.yml');
 const GEMINI_HOST = 'api.gemini.com';
 
 describe('getServerUrl integration test with AsyncAPI', () => {
@@ -421,5 +422,56 @@ describe('getServerChannels integration test with AsyncAPI', () => {
 
   it('should not return a channel without an address', () => {
     expect(getChannelIds('withPort')).not.toContain('emptyChannel');
+  });
+});
+
+describe('getServerEndpoints', () => {
+  const roomPath = '/v2/rooms/{symbol}/{room}/{side}/{room-id}';
+  let endpoints;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, sharedAddressFilePath).parse();
+    endpoints = getServerEndpoints(parseResult.document.servers().get('production'));
+  });
+
+  const getIds = (items) => items.map((item) => item.id());
+
+  it('groups channels that share an address into one endpoint', () => {
+    expect(endpoints.map((endpoint) => endpoint.path)).toEqual(['/v2', '/v2/orders', roomPath]);
+    expect(getIds(endpoints[0].channels)).toEqual(['ping', 'heartbeat']);
+    expect(getIds(endpoints[0].receiveOperations)).toEqual(['receivePing', 'receiveHeartbeat']);
+    expect(endpoints[1].address).toBe('/orders');
+  });
+
+  it('collects the send operations of the channels of an endpoint', () => {
+    expect(getIds(endpoints[0].sendOperations)).toEqual(['sendPong', 'sendHeartbeatAck']);
+    expect(endpoints[1].sendOperations).toEqual([]);
+    expect(getIds(endpoints[2].sendOperations)).toEqual(['publishRoomEvent']);
+  });
+
+  it('collects the parameters of the channels of an endpoint, one channel after another', () => {
+    const parameterIds = ['symbol', 'room', 'side', 'room-id'];
+
+    expect(endpoints[0].parameters).toEqual([]);
+    expect(endpoints[1].parameters).toEqual([]);
+    expect(getIds(endpoints[2].parameters)).toEqual([...parameterIds, ...parameterIds]);
+  });
+});
+
+describe('getParameterExampleValue', () => {
+  let parameters;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, sharedAddressFilePath).parse();
+    parameters = parseResult.document.channels().get('roomEvents').parameters();
+  });
+
+  it.each([
+    ['the default', 'symbol', 'btcusd'],
+    ['the first example when there is no default', 'room', 'lobby'],
+    ['the first enum value when there is no default or example', 'side', 'buy'],
+    ['the parameter name when there is nothing else', 'room-id', 'room-id']
+  ])('returns %s', (_, parameterName, expected) => {
+    expect(getParameterExampleValue(parameters.get(parameterName))).toBe(expected);
   });
 });

@@ -1,10 +1,11 @@
 import { File, Text } from '@asyncapi/generator-react-sdk';
-import { getChannelFileName, getServer, getServerChannels, getServerPathname } from '@asyncapi/generator-helpers';
+import { getChannelFileName, getServer, getServerEndpoints, getServerPathname } from '@asyncapi/generator-helpers';
 import { ServiceRequires } from '../../../components/ServiceRequires';
 import { Route } from '../../../components/Route';
 
 /**
- * Generates `src/api/routes.js`, which exports a `Map` of route path to connection handler, one entry per channel of the selected server.
+ * Generates `src/api/routes.js`, which exports a `Map` of route path to connection handler, one entry per endpoint of the selected server.
+ * Channels that have the same address share one endpoint.
  * A route passes each received message to the handler of the one operation it belongs to, which `routeMessage` of `src/lib/messageRouter.js` finds.
  *
  * @param {object} context - Template render context.
@@ -16,23 +17,20 @@ import { Route } from '../../../components/Route';
 export default function ({ asyncapi, params }) {
   const server = getServer(asyncapi.servers(), params.server);
   const pathname = getServerPathname(server);
-  const channels = getServerChannels(server);
+  const endpoints = getServerEndpoints(server);
+  const channels = endpoints.flatMap((endpoint) => endpoint.channels);
   // A server that only sends has no message to route.
-  const receivesMessages = channels.some((channel) => channel.operations().filterByReceive().length > 0);
+  const receivesMessages = endpoints.some((endpoint) => endpoint.receiveOperations.length > 0);
 
-  const routes = channels.map((channel) => {
-    const operations = channel.operations();
-
-    return (
-      <Route
-        pathname={pathname}
-        address={channel.address()}
-        fileName={getChannelFileName(channel)}
-        sendOperations={operations.filterBySend()}
-        receiveOperations={operations.filterByReceive()}
-      />
-    );
-  });
+  const routes = endpoints.map((endpoint) => (
+    <Route
+      pathname={pathname}
+      address={endpoint.address}
+      fileNames={endpoint.channels.map((channel) => getChannelFileName(channel))}
+      sendOperations={endpoint.sendOperations}
+      receiveOperations={endpoint.receiveOperations}
+    />
+  ));
 
   return (
     <File name="routes.js">

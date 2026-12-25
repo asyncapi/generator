@@ -207,6 +207,59 @@ const getServerChannels = (server) => {
   });
 };
 
+/**
+ * Get the endpoints of a server: one for every path that a client can connect to. Channels that have the same path
+ * share one endpoint.
+ *
+ * @param {object} server - The AsyncAPI server object.
+ *
+ * @returns {Array<{path: string, address: string, channels: object[], parameters: object[], sendOperations: object[], receiveOperations: object[]}>}
+ * The endpoints, in the document order of their first channel. `path` is the pathname of the server, then the channel
+ * address, and `address` is the channel address alone, both with a leading slash. `channels` are the channels of the
+ * endpoint, and `parameters`, `sendOperations` and `receiveOperations` are those of the channels, one channel after another.
+ */
+const getServerEndpoints = (server) => {
+  const pathname = getServerPathname(server);
+  const endpoints = new Map();
+
+  for (const channel of getServerChannels(server)) {
+    const path = getRoutePath(pathname, channel.address());
+
+    if (!endpoints.has(path)) {
+      endpoints.set(path, {
+        path,
+        address: getRoutePath(undefined, channel.address()),
+        channels: [],
+        parameters: [],
+        sendOperations: [],
+        receiveOperations: []
+      });
+    }
+
+    const endpoint = endpoints.get(path);
+    endpoint.channels.push(channel);
+    endpoint.parameters.push(...channel.parameters().all());
+    endpoint.sendOperations.push(...channel.operations().filterBySend());
+    endpoint.receiveOperations.push(...channel.operations().filterByReceive());
+  }
+
+  return Array.from(endpoints.values());
+};
+
+/**
+ * Get a value for a channel parameter that an example can connect with.
+ *
+ * @param {object} parameter - The AsyncAPI channel parameter object.
+ *
+ * @returns {string} - The default of the parameter, else its first example, else its first allowed value,
+ * else its own name. The value is not percent-encoded.
+ */
+const getParameterExampleValue = (parameter) => {
+  // Why: the Parser gives the `default`, `examples` and `enum` of an AsyncAPI 3 Parameter Object through `schema()`.
+  const schema = parameter.schema();
+  return String(schema.default() ?? schema.examples()?.[0] ?? schema.enum()?.[0] ?? parameter.id());
+};
+
 module.exports = {
   getServerUrl,
   getServer,
@@ -215,7 +268,9 @@ module.exports = {
   getServerProtocol,
   getServerPort,
   getRoutePath,
-  getServerChannels
+  getServerChannels,
+  getServerEndpoints,
+  getParameterExampleValue
 };
 
 //TODO: this separate file for helpers for servers represents approach to keep all helpers in separate files related to extractions of data from specific high level AsyncAPI objects. Here we will have more helpers for example related to variables extraction from servers, security, etc.

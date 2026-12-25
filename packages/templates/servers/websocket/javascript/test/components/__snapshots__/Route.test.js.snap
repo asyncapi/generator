@@ -1,5 +1,25 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`Route component renders one route for channels that share an address 1`] = `
+"routes.set(\\"/v2/health\\", async (ws, { path, query, params }) => {
+  console.log(\`\${util.styleText('yellow', path)} client connected.\`);
+  const service = { ...services['health-ping'], ...services['health-heartbeat'] };
+  // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
+  ws.on('message', async (data, isBinary) => {
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
+    const msg = isBinary ? data : parseMessage(data.toString());
+    // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
+    // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
+    await dispatchMessage(ws, service, ['receiveHealthPing', 'receiveHealthHeartbeat'], { message: msg, path, query, params });
+  });
+
+  await service.sendHealthPong(ws);
+  await service.sendHealthStatus(ws);
+});
+
+"
+`;
+
 exports[`Route component renders the route of a channel that only receives 1`] = `
 "routes.set(\\"/simulator\\", async (ws, { path, query, params }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);

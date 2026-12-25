@@ -93,12 +93,16 @@ def ${staticMethodName}(message, socket):
  * @param {Object} message - The message payload to send
  * @returns {Object|undefined} The static method result (e.g. { isValid: true }) on success, or undefined when a failure was suppressed via throwSendErrors=false
  * @throws {Error} If WebSocket connection is not established
+ * @throws {Error} If the connected channel does not have this operation, whatever the value of throwSendErrors
  * @throws {Error} If schema compilation fails
  * @throws {Error} If sending or validation fails and throwSendErrors is true (the constructor default)
  */
 async ${methodName}(message){
   if(!this.websocket){
     throw new Error('WebSocket connection not established. Call connect() first.');
+  }
+  if(this._endpoint && !this._endpoint.sendOperationIds.includes('${methodName}')){
+    throw new Error(\`${methodName} does not belong to the connected channel \${this._endpoint.address}.\`);
   }
   await this.compileOperationSchemas();
   let processedMessage = message;

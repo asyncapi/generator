@@ -21,9 +21,9 @@ The module reads the AsyncAPI file that the `createAsyncapiFile` hook of `@async
   
   Renders a WebSocket connection method for the specified programming language.
 For JavaScript, `connect(channel, parameters)` can connect to one channel: it adds the address of the channel,
-which it reads from the `channelAddresses` map of the client class, to the URL of the client. The component also renders
+which it reads from the `channels` map of the client class, to the URL of the client. The component also renders
 `getChannelUrl(channel, parameters)`, which builds that URL. Without arguments, `connect()` connects to the URL of the client,
-also in a client class that has no `channelAddresses` map.
+also in a client class that has no `channels` map.
 
 * [DependencyProvider](#DependencyProvider) ⇒ `JSX.Element`<br/>
   
@@ -115,6 +115,7 @@ of receive operations in its `receiveOperationHandlers` map, by operation id, it
 the message belongs to, and only to that one. For that it calls `parseMessage` and `routeMessage` of the module that `MessageRouter` renders,
 which the client file has to require, and `compileOperationSchemas()` and `compiledSchemas` of the client.
 A message that matches no operation, or more than one, is logged and reaches no operation handler.
+When the client has an `_endpoint` at the time a message arrives, only the operations in its `receiveOperationIds` can match.
 
 * [OnOpen](#OnOpen) ⇒ `JSX.Element`<br/>
   
@@ -295,9 +296,9 @@ export default function ({ originalAsyncAPI, params }) {
 ### Connect()
 Renders a WebSocket connection method for the specified programming language.
 For JavaScript, &#x60;connect(channel, parameters)&#x60; can connect to one channel: it adds the address of the channel,
-which it reads from the &#x60;channelAddresses&#x60; map of the client class, to the URL of the client. The component also renders
+which it reads from the &#x60;channels&#x60; map of the client class, to the URL of the client. The component also renders
 &#x60;getChannelUrl(channel, parameters)&#x60;, which builds that URL. Without arguments, &#x60;connect()&#x60; connects to the URL of the client,
-also in a client class that has no &#x60;channelAddresses&#x60; map.
+also in a client class that has no &#x60;channels&#x60; map.
 
 
 **Parameters**
@@ -1044,6 +1045,7 @@ of receive operations in its &#x60;receiveOperationHandlers&#x60; map, by operat
 the message belongs to, and only to that one. For that it calls &#x60;parseMessage&#x60; and &#x60;routeMessage&#x60; of the module that &#x60;MessageRouter&#x60; renders,
 which the client file has to require, and &#x60;compileOperationSchemas()&#x60; and &#x60;compiledSchemas&#x60; of the client.
 A message that matches no operation, or more than one, is logged and reaches no operation handler.
+When the client has an &#x60;_endpoint&#x60; at the time a message arrives, only the operations in its &#x60;receiveOperationIds&#x60; can match.
 
 
 **Parameters**

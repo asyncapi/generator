@@ -21,6 +21,7 @@ const websocketConnectMethod = {
       connectMethod: `/**
  * Gets the URL of a channel: the URL of the client, then the address of the channel.
  * A channel at / has the URL of the client itself.
+ * A query string in the URL of the client stays after the address of the channel.
  *
  * @param {string} [channel] - The name of the channel in the AsyncAPI document. Without it the URL of the client is returned.
  * @param {Object} [parameters] - The value of every parameter in the address of the channel, by parameter name.
@@ -31,18 +32,26 @@ getChannelUrl(channel, parameters = {}) {
     if (channel === undefined) {
         return this.url;
     }
-    const address = this.channelAddresses.get(channel);
-    if (address === undefined) {
-        throw new Error(\`Channel "\${channel}" not found. Available channels: \${Array.from(this.channelAddresses.keys()).join(', ')}\`);
+    const endpoint = this.channels.get(channel);
+    if (endpoint === undefined) {
+        throw new Error(\`Channel "\${channel}" not found. Available channels: \${Array.from(this.channels.keys()).join(', ')}\`);
     }
+    const { address } = endpoint;
+    const template = address.startsWith('/') ? address : \`/\${address}\`;
     // A value is percent-encoded, so a character such as / or ? stays part of the value.
-    const path = address.replace(/\\{([^{}]+)\\}/g, (placeholder, name) => {
+    const path = template.replace(/\\{([^{}]+)\\}/g, (placeholder, name) => {
         if (parameters[name] === undefined) {
             throw new Error(\`Channel "\${channel}" needs a value for the parameter "\${name}" of its address \${address}\`);
         }
         return encodeURIComponent(parameters[name]);
     });
-    return path === '/' ? this.url : \`\${this.url.replace(/\\/+$/, '')}\${path}\`;
+    if (path === '/') {
+        return this.url;
+    }
+    const url = new URL(this.url);
+    const query = url.search;
+    url.search = '';
+    return \`\${url.toString().replace(/\\/+$/, '')}\${path}\${query}\`;
 }
 
 /**
@@ -63,18 +72,22 @@ connect(channel, parameters = {}) {
     } catch (error) {
         return Promise.reject(error);
     }
-    if (this.websocket) {
-        const isOpen = this.websocket.readyState === WebSocket.OPEN;
-        const isConnecting = this.websocket.readyState === WebSocket.CONNECTING;
-        if ((isOpen || isConnecting) && url !== this._connectionUrl) {
-            return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
-        }
-        if (isOpen) {
-            return Promise.resolve();
-        }
-        if (isConnecting) {
-            return this._connectionPromise;
-        }
+    const isOpen = this.websocket && this.websocket.readyState === WebSocket.OPEN;
+    const isConnecting = this.websocket && this.websocket.readyState === WebSocket.CONNECTING;
+    if ((isOpen || isConnecting) && url !== this._connectionUrl) {
+        return Promise.reject(new Error(\`The client is already connected to \${this._connectionUrl}. Close the connection before you connect to \${url}.\`));
+    }
+    // Set for a reused connection too: the requested channel can differ and still have the same URL
+    if (channel === undefined) {
+        this._endpoint = undefined;
+    } else {
+        this._endpoint = this.channels.get(channel);
+    }
+    if (isOpen) {
+        return Promise.resolve();
+    }
+    if (isConnecting) {
+        return this._connectionPromise;
     }
     this._connectionUrl = url;
     this._connectionPromise = new Promise((resolve, reject) => {
@@ -209,9 +222,9 @@ Future<void> connect() async {
 /**
  * Renders a WebSocket connection method for the specified programming language.
  * For JavaScript, `connect(channel, parameters)` can connect to one channel: it adds the address of the channel,
- * which it reads from the `channelAddresses` map of the client class, to the URL of the client. The component also renders
+ * which it reads from the `channels` map of the client class, to the URL of the client. The component also renders
  * `getChannelUrl(channel, parameters)`, which builds that URL. Without arguments, `connect()` connects to the URL of the client,
- * also in a client class that has no `channelAddresses` map.
+ * also in a client class that has no `channels` map.
  * 
  * @param {Object} props - Component props.
  * @param {Language} props.language - The programming language for which to generate connection code.

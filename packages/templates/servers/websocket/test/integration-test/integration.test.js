@@ -3,7 +3,8 @@ const { cleanTestResultPaths } = require('@asyncapi/generator-helpers');
 const { generateAndVerify } = require('./common-test.js');
 // A trading API written from the server's perspective, shaped like the public APIs of crypto exchanges.
 // Its production server has a pathname that is a server variable, and its channels differ: one only sends, one has a parameter in its address
-// and a query binding, one has several receive operations and a reply, and two exist only on the sandbox server.
+// and a query binding, one has several receive operations and a reply, two exist only on the sandbox server,
+// and two health channels share the address /health.
 const asyncapi_v3_path_trading_server = path.resolve(__dirname, './__fixtures__/asyncapi-trading-server.yml');
 
 /**
@@ -53,7 +54,7 @@ describe('WebSocket Servers Integration Tests', () => {
     describe('JavaScript Server', () => {
       const config = languageConfig.javascript;
 
-      // Only one server of the document is generated. The output is an npm package inside the workspaces of this
+      // Only one server of each document is generated. The output is an npm package inside the workspaces of this
       // repository, and a second output of the same document has the same package name, which npm refuses.
       it('generate server for the trading API', async () => {
         await generateAndVerify(

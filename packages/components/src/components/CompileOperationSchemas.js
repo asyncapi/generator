@@ -43,7 +43,7 @@ let compiledSchemas;
  * The first call does the work. Every later call returns the same result, also while the first call is still running.
  *
  * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
- * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ * @throws {Error} If the AsyncAPI document cannot be parsed. The next call then tries again.
  */
 function compileOperationSchemas() {
   if (!compiledSchemas) {

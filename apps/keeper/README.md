@@ -52,8 +52,8 @@ Parses an AsyncAPI document from disk once and compiles the payload schemas of e
 |--------------------|----------|------------------------------------------------------|----------|
 | `asyncapiFilepath` | `string` | Path to the AsyncAPI document file (YAML or JSON).   | Yes      |
 
-**Returns** `Promise<Object<string, Array<function>>>` — the compiled validators of every operation, by operation ID. Messages without a payload are skipped, so an operation whose messages have no payload gets an empty array. A message that several operations share is compiled once.
-**Throws** if `asyncapiFilepath` is not a non-empty string, if parsing the document fails, or if AJV cannot compile a schema.
+**Returns** `Promise<Object<string, Array<function>>>` — the compiled validators of every operation, by operation ID. Messages without a payload are skipped, so an operation whose messages have no payload gets an empty array. A message that several operations share is compiled once. When AJV cannot compile a schema of an operation, that operation gets a validator that accepts no message, and the other operations are still compiled.
+**Throws** if `asyncapiFilepath` is not a non-empty string, or if parsing the document fails.
 
 Each call compiles with an AJV instance of its own, so the same document can be compiled again in one process, also when its schemas have an `$id`. Call it once and keep the result: every call parses the document.
 

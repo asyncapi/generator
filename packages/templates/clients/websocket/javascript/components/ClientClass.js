@@ -34,7 +34,7 @@ export function ClientClass({ clientName, serverUrl, endpoints, title, sendOpera
  * Subsequent calls will be ignored if schemas are already compiled.
  * 
  * @returns {Promise<void>}
- * @throws {Error} If schema compilation fails for any operation
+ * @throws {Error} If the AsyncAPI document cannot be parsed
  */
 async compileOperationSchemas() {
   if (this.schemasCompiled) {

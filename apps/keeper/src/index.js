@@ -17,6 +17,40 @@ function getOperationPayloadSchemas(operation) {
 }
 
 /**
+ * Builds a validator that accepts no message. Used when AJV cannot compile an operation schema,
+ * so that send validation fails for that operation and receive routing does not match it.
+ * @private
+ * @param {unknown} error - The error thrown while compiling the schema.
+ * @returns {function} A validator function that always returns false.
+ */
+function createRejectedSchemaValidator(error) {
+  const validate = () => {
+    validate.errors = [{
+      keyword: 'compile',
+      message: error instanceof Error ? error.message : String(error)
+    }];
+    return false;
+  };
+  return validate;
+}
+
+/**
+ * Compiles the payload schemas of one operation. A schema that AJV cannot compile stays on that operation.
+ * @private
+ * @param {object} operation - Operation of a parsed AsyncAPI document.
+ * @param {object} documentAjv - AJV instance used for this document.
+ * @returns {Array<function>} Compiled validators, or one validator that accepts no message when compilation fails.
+ */
+function compileOperationPayloadSchemas(operation, documentAjv) {
+  try {
+    return getOperationPayloadSchemas(operation).map(schema => documentAjv.compile(schema));
+  } catch (error) {
+    console.warn(`Could not compile the schemas of operation "${operation.id()}": ${error instanceof Error ? error.message : String(error)}`);
+    return [createRejectedSchemaValidator(error)];
+  }
+}
+
+/**
  * Compiles a single JSON Schema for validation.
  * @param {object} schema - The JSON Schema object to compile.
  * @returns {function} A compiled schema validator function.
@@ -75,7 +109,8 @@ export async function compileSchemasByOperationId(asyncapiFilepath, operationId)
  * @param {string} asyncapiFilepath - Path to the AsyncAPI document file
  * @returns {Promise<Object<string, Array<function>>>} A Promise that resolves to the compiled schema validator functions of every operation, by operation ID.
  * An operation whose messages have no payload gets an empty array.
- * @throws {Error} When asyncapiFilepath is invalid, when the document can't be parsed or when AJV cannot compile a schema.
+ * When AJV cannot compile a schema of an operation, that operation gets a validator that accepts no message.
+ * @throws {Error} When asyncapiFilepath is invalid or when the document can't be parsed.
  */
 export async function compileSchemasForAllOperations(asyncapiFilepath) {
   const asyncapi = await parseAsyncAPIDocumentFromFile(asyncapiFilepath);
@@ -84,7 +119,7 @@ export async function compileSchemasForAllOperations(asyncapiFilepath) {
   const documentAjv = new Ajv(ajvOptions);
   const compiledSchemas = {};
   for (const operation of asyncapi.operations().all()) {
-    compiledSchemas[operation.id()] = getOperationPayloadSchemas(operation).map(schema => documentAjv.compile(schema));
+    compiledSchemas[operation.id()] = compileOperationPayloadSchemas(operation, documentAjv);
   }
   return compiledSchemas;
 }

@@ -453,7 +453,7 @@ class HoppscotchClient {
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
-   * @throws {Error} If schema compilation fails for any operation
+   * @throws {Error} If the AsyncAPI document cannot be parsed
    */
   async compileOperationSchemas() {
     if (this.schemasCompiled) {
@@ -717,7 +717,7 @@ let compiledSchemas;
  * The first call does the work. Every later call returns the same result, also while the first call is still running.
  *
  * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
- * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ * @throws {Error} If the AsyncAPI document cannot be parsed. The next call then tries again.
  */
 function compileOperationSchemas() {
   if (!compiledSchemas) {
@@ -1240,7 +1240,7 @@ class HoppscotchEchoWebSocketClient {
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
-   * @throws {Error} If schema compilation fails for any operation
+   * @throws {Error} If the AsyncAPI document cannot be parsed
    */
   async compileOperationSchemas() {
     if (this.schemasCompiled) {
@@ -1504,7 +1504,7 @@ let compiledSchemas;
  * The first call does the work. Every later call returns the same result, also while the first call is still running.
  *
  * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
- * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ * @throws {Error} If the AsyncAPI document cannot be parsed. The next call then tries again.
  */
 function compileOperationSchemas() {
   if (!compiledSchemas) {
@@ -1958,7 +1958,7 @@ class PostmanEchoWebSocketClientClient {
    * Subsequent calls will be ignored if schemas are already compiled.
    * 
    * @returns {Promise<void>}
-   * @throws {Error} If schema compilation fails for any operation
+   * @throws {Error} If the AsyncAPI document cannot be parsed
    */
   async compileOperationSchemas() {
     if (this.schemasCompiled) {
@@ -2222,7 +2222,7 @@ let compiledSchemas;
  * The first call does the work. Every later call returns the same result, also while the first call is still running.
  *
  * @returns {Promise<Object<string, Array<function>>>} The compiled schema validator functions of every operation, by operation id.
- * @throws {Error} If the AsyncAPI document cannot be parsed or a schema cannot be compiled. The next call then tries again.
+ * @throws {Error} If the AsyncAPI document cannot be parsed. The next call then tries again.
  */
 function compileOperationSchemas() {
   if (!compiledSchemas) {

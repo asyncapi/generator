@@ -111,6 +111,44 @@ function matchesBySchema(operation, message, schemas = []) {
 }
 
 /**
+ * Gives the receive operations a message can belong to.
+ *
+ * @param {Array<string>} [operationIds] - The ids of those operations. Without them, all receive operations.
+ * @returns {Array<Object>} The entries of receiveOperations that can match.
+ */
+function getCandidates(operationIds) {
+  return operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+}
+
+/**
+ * Finds the operations whose discriminator or schema accepts a message.
+ *
+ * @param {*} message - The message.
+ * @param {Object<string, Array<function>>} schemas - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<Object>} candidates - The receive operations that can match.
+ * @returns {Array<Object>} The operations that match.
+ */
+function matchByContent(message, schemas, candidates) {
+  let matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+  if (matched.length === 0) {
+    matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+  }
+  return matched;
+}
+
+/**
+ * Turns the matched operations into the result of the router.
+ *
+ * @param {Array<Object>} matched - The operations that match.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function toRouteResult(matched) {
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+/**
  * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
  *
  * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
@@ -127,32 +165,66 @@ function matchesBySchema(operation, message, schemas = []) {
  * and the ids of all operations that match.
  */
 function routeMessage(message, schemas = {}, operationIds) {
-  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  const candidates = getCandidates(operationIds);
   let matched = [];
   if (!isBinary(message)) {
-    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
-    if (matched.length === 0) {
-      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
-    }
+    matched = matchByContent(message, schemas, candidates);
     if (matched.length === 0) {
       matched = candidates.filter((operation) => operation.discriminators.length === 0);
     }
   }
-  const matches = matched.map((operation) => operation.id);
-  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+  return toRouteResult(matched);
 }
 
-module.exports = { parseMessage, routeMessage };`;
+/**
+ * Reads a received message and finds the operation it belongs to.
+ * A text message is read as its JSON value first. When no discriminator and no schema accepts that value, the text itself is tried,
+ * so a string payload sent as plain text, such as 123, still matches its operation.
+ * An operation whose messages have no payload is looked up only after that, so it does not take a string that a schema accepts.
+ *
+ * @param {*} data - The received message. A text frame is a string. Binary data is never routed.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string>, message: * }} The routing result, and the value that was matched:
+ * the JSON value of a text message, the text itself when that is what a schema accepts, or the binary data.
+ */
+function routeReceivedMessage(data, schemas = {}, operationIds) {
+  const message = parseMessage(data);
+  if (typeof data !== 'string' || isBinary(message)) {
+    return { ...routeMessage(message, schemas, operationIds), message };
+  }
+  const candidates = getCandidates(operationIds);
+  let matched = matchByContent(message, schemas, candidates);
+  let routedMessage = message;
+  // JSON.parse turns the text 123 into a number, true into a boolean and null into null.
+  // A string schema then rejects that value, so the original text is tried before an operation without a payload can take it.
+  if (matched.length === 0 && message !== data) {
+    const rawMatched = matchByContent(data, schemas, candidates);
+    if (rawMatched.length > 0) {
+      matched = rawMatched;
+      routedMessage = data;
+    }
+  }
+  if (matched.length === 0) {
+    matched = candidates.filter((operation) => operation.discriminators.length === 0);
+  }
+  return { ...toRouteResult(matched), message: routedMessage };
+}
+
+module.exports = { parseMessage, routeMessage, routeReceivedMessage };`;
   }
 };
 
 /**
  * Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
- * The module exports `parseMessage(data)`, which reads a text message as its JSON value, and `routeMessage(message, schemas, operationIds)`.
+ * The module exports `parseMessage(data)`, which reads a text message as its JSON value, `routeMessage(message, schemas, operationIds)`,
+ * which finds the receive operation of a parsed message, and `routeReceivedMessage(data, schemas, operationIds)`, which reads a received message and routes it.
  * `routeMessage` routes by the discriminator of the payload (`discriminator: <property>` on the payload and a `const` on that property).
  * When no discriminator matches, it routes by schema with `@asyncapi/keeper`, and only when the schema of exactly one operation accepts the message.
  * An operation whose messages have no payload gets a message only when no schema accepts it.
- * It returns `{ operationId, matches }`: `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
+ * `routeReceivedMessage` tries the JSON value first. When no discriminator and no schema accepts that value, it tries the original text,
+ * so a string payload sent as plain text still matches. It returns `{ operationId, matches, message }`: `message` is the value that was matched.
+ * `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
  *
  * @param {Object} props - Component props.
  * @param {Language} props.language - The target programming language.

@@ -9,7 +9,7 @@ exports[`MessageHandlers component keeps the end of a comment out of the summary
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object|null} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object|null} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string|null} options.message.amount - Amount to set, as a decimal string, or null for the amount the account started with.
  */
 service.resetFunds = async (ws, { message, path, query, params }) => {
@@ -30,7 +30,7 @@ exports[`MessageHandlers component renders one message handler for every receive
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
  * @param {string} options.message.symbol
@@ -55,7 +55,7 @@ service.placeOrder = async (ws, { message, path, query, params }) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  */
 service.cancelOrder = async (ws, { message, path, query, params }) => {
   // Implement here your business logic that reacts on messages sent from a client.
@@ -69,7 +69,7 @@ service.cancelOrder = async (ws, { message, path, query, params }) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
  */

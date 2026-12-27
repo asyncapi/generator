@@ -84,11 +84,14 @@ an error to registered handlers (or logs it when none are registered).
 * [MessageRouter](#MessageRouter) ⇒ `JSX.Element`<br/>
   
   Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
-The module exports `parseMessage(data)`, which reads a text message as its JSON value, and `routeMessage(message, schemas, operationIds)`.
+The module exports `parseMessage(data)`, which reads a text message as its JSON value, `routeMessage(message, schemas, operationIds)`,
+which finds the receive operation of a parsed message, and `routeReceivedMessage(data, schemas, operationIds)`, which reads a received message and routes it.
 `routeMessage` routes by the discriminator of the payload (`discriminator: <property>` on the payload and a `const` on that property).
 When no discriminator matches, it routes by schema with `@asyncapi/keeper`, and only when the schema of exactly one operation accepts the message.
 An operation whose messages have no payload gets a message only when no schema accepts it.
-It returns `{ operationId, matches }`: `operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
+`routeReceivedMessage` tries the JSON value first. When no discriminator and no schema accepts that value, it tries the original text,
+so a string payload sent as plain text still matches. It returns `{ operationId, matches, message }`: `message` is the value that was matched.
+`operationId` is `undefined` when no operation or more than one matches. A client and a server render the same module.
 
 * [MethodGenerator](#MethodGenerator) ⇒ `JSX.Element`<br/>
   
@@ -112,7 +115,7 @@ It returns `{ operationId, matches }`: `operationId` is `undefined` when no oper
 
 The JavaScript handler passes every message to the handlers of `registerMessageHandler`. When the client has handlers
 of receive operations in its `receiveOperationHandlers` map, by operation id, it also passes a message to the handler of the operation
-the message belongs to, and only to that one. For that it calls `parseMessage` and `routeMessage` of the module that `MessageRouter` renders,
+the message belongs to, and only to that one. For that it calls `routeReceivedMessage` of the module that `MessageRouter` renders,
 which the client file has to require, and `compileOperationSchemas()` and `compiledSchemas` of the client.
 A message that matches no operation, or more than one, is logged and reaches no operation handler.
 When the client has an `_endpoint` at the time a message arrives, only the operations in its `receiveOperationIds` can match.
@@ -788,11 +791,14 @@ renderHandleMessage();
 <a name="MessageRouter"></a>
 ### MessageRouter()
 Renders a module that finds the receive operation a received message belongs to, so that only the handler of that operation is called.
-The module exports &#x60;parseMessage(data)&#x60;, which reads a text message as its JSON value, and &#x60;routeMessage(message, schemas, operationIds)&#x60;.
+The module exports &#x60;parseMessage(data)&#x60;, which reads a text message as its JSON value, &#x60;routeMessage(message, schemas, operationIds)&#x60;,
+which finds the receive operation of a parsed message, and &#x60;routeReceivedMessage(data, schemas, operationIds)&#x60;, which reads a received message and routes it.
 &#x60;routeMessage&#x60; routes by the discriminator of the payload (&#x60;discriminator: &lt;property&gt;&#x60; on the payload and a &#x60;const&#x60; on that property).
 When no discriminator matches, it routes by schema with &#x60;@asyncapi/keeper&#x60;, and only when the schema of exactly one operation accepts the message.
 An operation whose messages have no payload gets a message only when no schema accepts it.
-It returns &#x60;&#123; operationId, matches &#125;&#x60;: &#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
+&#x60;routeReceivedMessage&#x60; tries the JSON value first. When no discriminator and no schema accepts that value, it tries the original text,
+so a string payload sent as plain text still matches. It returns &#x60;&#123; operationId, matches, message &#125;&#x60;: &#x60;message&#x60; is the value that was matched.
+&#x60;operationId&#x60; is &#x60;undefined&#x60; when no operation or more than one matches. A client and a server render the same module.
 
 
 **Parameters**
@@ -1042,7 +1048,7 @@ Renders a WebSocket onMessage event handler for the specified programming langua
 
 The JavaScript handler passes every message to the handlers of &#x60;registerMessageHandler&#x60;. When the client has handlers
 of receive operations in its &#x60;receiveOperationHandlers&#x60; map, by operation id, it also passes a message to the handler of the operation
-the message belongs to, and only to that one. For that it calls &#x60;parseMessage&#x60; and &#x60;routeMessage&#x60; of the module that &#x60;MessageRouter&#x60; renders,
+the message belongs to, and only to that one. For that it calls &#x60;routeReceivedMessage&#x60; of the module that &#x60;MessageRouter&#x60; renders,
 which the client file has to require, and &#x60;compileOperationSchemas()&#x60; and &#x60;compiledSchemas&#x60; of the client.
 A message that matches no operation, or more than one, is logged and reaches no operation handler.
 When the client has an &#x60;_endpoint&#x60; at the time a message arrives, only the operations in its &#x60;receiveOperationIds&#x60; can match.

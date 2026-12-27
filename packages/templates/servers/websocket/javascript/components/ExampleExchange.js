@@ -14,7 +14,7 @@ function exampleMessage(operation) {
   if (payload === undefined) {
     return `TODO: replace with a message for ${operation.id()}`;
   }
-  return typeof payload === 'string' ? payload : JSON.stringify(payload);
+  return JSON.stringify(payload);
 }
 
 /**

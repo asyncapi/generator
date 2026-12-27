@@ -83,7 +83,7 @@ A handler that runs when a client connects sends the example message that the As
 
 A handler of a received message logs the message with the name of its operation and sends nothing: replace the log with your own code. To answer a client, send a message from the handler as the handlers that run on connect do.
 
-A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
+A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and so does a string payload sent as plain text, such as \`123\`. Binary data arrives as a Buffer.
 
 A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
 
@@ -1082,7 +1082,7 @@ service.sendHealthStatus = async (ws) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  */
 service.receiveHealthHeartbeat = async (ws, { message, path, query, params }) => {
@@ -1118,7 +1118,7 @@ service.sendHealthPong = async (ws) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  */
 service.receiveHealthPing = async (ws, { message, path, query, params }) => {
@@ -1265,7 +1265,7 @@ service.streamTrades = async (ws) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
  * @param {string} [options.message.feed='book'] - The feed of the symbol to start or stop.
@@ -1348,6 +1348,44 @@ function matchesBySchema(operation, message, schemas = []) {
 }
 
 /**
+ * Gives the receive operations a message can belong to.
+ *
+ * @param {Array<string>} [operationIds] - The ids of those operations. Without them, all receive operations.
+ * @returns {Array<Object>} The entries of receiveOperations that can match.
+ */
+function getCandidates(operationIds) {
+  return operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+}
+
+/**
+ * Finds the operations whose discriminator or schema accepts a message.
+ *
+ * @param {*} message - The message.
+ * @param {Object<string, Array<function>>} schemas - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<Object>} candidates - The receive operations that can match.
+ * @returns {Array<Object>} The operations that match.
+ */
+function matchByContent(message, schemas, candidates) {
+  let matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
+  if (matched.length === 0) {
+    matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
+  }
+  return matched;
+}
+
+/**
+ * Turns the matched operations into the result of the router.
+ *
+ * @param {Array<Object>} matched - The operations that match.
+ * @returns {{ operationId: (string|undefined), matches: Array<string> }} The id of the operation, or undefined when no operation or more than one matches,
+ * and the ids of all operations that match.
+ */
+function toRouteResult(matched) {
+  const matches = matched.map((operation) => operation.id);
+  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+}
+
+/**
  * Finds the receive operation that a received message belongs to. A message doesn't say which operation it is for, so the router looks at its content:
  *
  * 1. An operation whose payload has a discriminator gets the message that has the value of the discriminator.
@@ -1364,22 +1402,53 @@ function matchesBySchema(operation, message, schemas = []) {
  * and the ids of all operations that match.
  */
 function routeMessage(message, schemas = {}, operationIds) {
-  const candidates = operationIds ? receiveOperations.filter((operation) => operationIds.includes(operation.id)) : receiveOperations;
+  const candidates = getCandidates(operationIds);
   let matched = [];
   if (!isBinary(message)) {
-    matched = candidates.filter((operation) => matchesByDiscriminator(operation, message));
-    if (matched.length === 0) {
-      matched = candidates.filter((operation) => matchesBySchema(operation, message, schemas[operation.id]));
-    }
+    matched = matchByContent(message, schemas, candidates);
     if (matched.length === 0) {
       matched = candidates.filter((operation) => operation.discriminators.length === 0);
     }
   }
-  const matches = matched.map((operation) => operation.id);
-  return { operationId: matches.length === 1 ? matches[0] : undefined, matches };
+  return toRouteResult(matched);
 }
 
-module.exports = { parseMessage, routeMessage };
+/**
+ * Reads a received message and finds the operation it belongs to.
+ * A text message is read as its JSON value first. When no discriminator and no schema accepts that value, the text itself is tried,
+ * so a string payload sent as plain text, such as 123, still matches its operation.
+ * An operation whose messages have no payload is looked up only after that, so it does not take a string that a schema accepts.
+ *
+ * @param {*} data - The received message. A text frame is a string. Binary data is never routed.
+ * @param {Object<string, Array<function>>} [schemas] - The compiled schema validator functions of the operations, by operation id.
+ * @param {Array<string>} [operationIds] - The ids of the receive operations the message can belong to. Without them, all receive operations.
+ * @returns {{ operationId: (string|undefined), matches: Array<string>, message: * }} The routing result, and the value that was matched:
+ * the JSON value of a text message, the text itself when that is what a schema accepts, or the binary data.
+ */
+function routeReceivedMessage(data, schemas = {}, operationIds) {
+  const message = parseMessage(data);
+  if (typeof data !== 'string' || isBinary(message)) {
+    return { ...routeMessage(message, schemas, operationIds), message };
+  }
+  const candidates = getCandidates(operationIds);
+  let matched = matchByContent(message, schemas, candidates);
+  let routedMessage = message;
+  // JSON.parse turns the text 123 into a number, true into a boolean and null into null.
+  // A string schema then rejects that value, so the original text is tried before an operation without a payload can take it.
+  if (matched.length === 0 && message !== data) {
+    const rawMatched = matchByContent(data, schemas, candidates);
+    if (rawMatched.length > 0) {
+      matched = rawMatched;
+      routedMessage = data;
+    }
+  }
+  if (matched.length === 0) {
+    matched = candidates.filter((operation) => operation.discriminators.length === 0);
+  }
+  return { ...toRouteResult(matched), message: routedMessage };
+}
+
+module.exports = { parseMessage, routeMessage, routeReceivedMessage };
 "
 `;
 
@@ -1409,7 +1478,7 @@ service.sendExecutionReport = async (ws) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  * @param {string} options.message.clientOrderId - Identifier chosen by the client. It must be unique among the open orders of the account.
  * @param {string} options.message.symbol
@@ -1434,7 +1503,7 @@ service.placeOrder = async (ws, { message, path, query, params }) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {*} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  */
 service.cancelOrder = async (ws, { message, path, query, params }) => {
   // Implement here your business logic that reacts on messages sent from a client.
@@ -1448,7 +1517,7 @@ service.cancelOrder = async (ws, { message, path, query, params }) => {
  * @param {string} options.path The path in which the message was received.
  * @param {object} options.query The query parameters used when connecting to the server.
  * @param {object} options.params The values of the parameters in the path of the channel, by name.
- * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.
+ * @param {object} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.
  * @param {string} options.message.event
  * @param {number} options.message.reqid - Identifier chosen by the client, repeated in the answer.
  */
@@ -1481,7 +1550,7 @@ Object {
 exports[`WebSocket Servers Integration Tests JavaScript Server generate server for the trading API: routes.js 1`] = `
 "const util = require('util');
 const { compileOperationSchemas } = require('../lib/schemas');
-const { parseMessage, routeMessage } = require('../lib/messageRouter');
+const { routeReceivedMessage } = require('../lib/messageRouter');
 const services = {
   'system-status': require('./services/system-status'),
   'market-data': require('./services/market-data'),
@@ -1503,7 +1572,8 @@ const dispatchMessage = async (ws, service, operationIds, options) => {
   // A handler that throws, or a message that can't be answered, doesn't stop the server.
   try {
     const schemas = await compileOperationSchemas();
-    const { operationId, matches } = routeMessage(options.message, schemas, operationIds);
+    const { operationId, matches, message } = routeReceivedMessage(options.message, schemas, operationIds);
+    options.message = message;
     if (operationId === undefined) {
       const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
       console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called:\`, util.inspect(options.message, { depth: null, colors: true }));
@@ -1527,8 +1597,9 @@ routes.set(\\"/v2/marketdata/{symbol}\\", async (ws, { path, query, params }) =>
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
-    const msg = isBinary ? data : parseMessage(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame is read as text.
+    // dispatchMessage reads that text and passes the handler the value that matched its operation.
+    const msg = isBinary ? data : data.toString();
     // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
     // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
     await dispatchMessage(ws, services['market-data'], ['manageSubscription'], { message: msg, path, query, params });
@@ -1542,8 +1613,9 @@ routes.set(\\"/v2/orders\\", async (ws, { path, query, params }) => {
   console.log(\`\${util.styleText('yellow', path)} client connected.\`);
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
-    const msg = isBinary ? data : parseMessage(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame is read as text.
+    // dispatchMessage reads that text and passes the handler the value that matched its operation.
+    const msg = isBinary ? data : data.toString();
     // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
     // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
     await dispatchMessage(ws, services['order-entry'], ['placeOrder', 'cancelOrder', 'receivePing'], { message: msg, path, query, params });
@@ -1557,8 +1629,9 @@ routes.set(\\"/v2/health\\", async (ws, { path, query, params }) => {
   const service = { ...services['health-ping'], ...services['health-heartbeat'] };
   // Listening starts before the send handlers run, so a message the client sends meanwhile isn't lost.
   ws.on('message', async (data, isBinary) => {
-    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame goes to its handler parsed.
-    const msg = isBinary ? data : parseMessage(data.toString());
+    // ws passes every frame as a Buffer. A binary frame stays one, and a text frame is read as text.
+    // dispatchMessage reads that text and passes the handler the value that matched its operation.
+    const msg = isBinary ? data : data.toString();
     // WebSocket doesn't tell which operation a message belongs to. Only the handler of the operation that the message matches is called.
     // The handler logs the message. A message that reaches no handler is logged by dispatchMessage.
     await dispatchMessage(ws, service, ['receiveHealthPing', 'receiveHealthHeartbeat'], { message: msg, path, query, params });

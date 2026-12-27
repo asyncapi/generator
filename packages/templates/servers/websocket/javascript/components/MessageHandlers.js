@@ -32,7 +32,7 @@ function getMessageJSDocParams(operation) {
     const payload = message.payload();
     return [
       // A message without a payload, or a payload schema without a type, accepts any value, which JSDoc writes as `*`.
-      ` * @param {${getJSDocType(payload)}} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON, or a Buffer for binary data.`,
+      ` * @param {${getJSDocType(payload)}} options.message The payload of the received message: the JSON value of a text message, the text itself when it is not JSON or when a string schema accepts that text, or a Buffer for binary data.`,
       ...getPayloadJSDocParams(payload)
     ];
   });

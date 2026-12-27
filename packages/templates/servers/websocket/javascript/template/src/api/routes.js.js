@@ -6,7 +6,7 @@ import { Route } from '../../../components/Route';
 /**
  * Generates `src/api/routes.js`, which exports a `Map` of route path to connection handler, one entry per endpoint of the selected server.
  * Channels that have the same address share one endpoint.
- * A route passes each received message to the handler of the one operation it belongs to, which `routeMessage` of `src/lib/messageRouter.js` finds.
+ * A route passes each received message to the handler of the one operation it belongs to, which `routeReceivedMessage` of `src/lib/messageRouter.js` finds.
  *
  * @param {object} context - Template render context.
  * @param {object} context.asyncapi - The parsed AsyncAPI document.
@@ -38,7 +38,7 @@ export default function ({ asyncapi, params }) {
       {receivesMessages && (
         <Text>
           {`const { compileOperationSchemas } = require('../lib/schemas');
-const { parseMessage, routeMessage } = require('../lib/messageRouter');`}
+const { routeReceivedMessage } = require('../lib/messageRouter');`}
         </Text>
       )}
       <ServiceRequires channels={channels} />
@@ -58,7 +58,8 @@ const dispatchMessage = async (ws, service, operationIds, options) => {
   // A handler that throws, or a message that can't be answered, doesn't stop the server.
   try {
     const schemas = await compileOperationSchemas();
-    const { operationId, matches } = routeMessage(options.message, schemas, operationIds);
+    const { operationId, matches, message } = routeReceivedMessage(options.message, schemas, operationIds);
+    options.message = message;
     if (operationId === undefined) {
       const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
       console.error(\`\${util.styleText('yellow', options.path)} message matches \${reason} of the channel. No handler was called:\`, util.inspect(options.message, { depth: null, colors: true }));

@@ -50,7 +50,7 @@ A handler that runs when a client connects sends the example message that the As
 
 A handler of a received message logs the message with the name of its operation and sends nothing: replace the log with your own code. To answer a client, send a message from the handler as the handlers that run on connect do.
 
-A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and binary data as a Buffer.
+A handler gets a text message as its JSON value, so \`message.<property>\` reads a property of the payload. A text message that is not JSON arrives as a string, and so does a string payload sent as plain text, such as \`123\`. Binary data arrives as a Buffer.
 
 A channel path can have parameters, as in \`/rooms/{roomId}\`. A client connects with a value in place of each, such as \`/rooms/lobby\`, and the handlers of received messages get the values in \`params\`: \`params.roomId\` is \`lobby\`.
 

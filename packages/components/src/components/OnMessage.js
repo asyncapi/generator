@@ -33,7 +33,7 @@ const websocketOnMessageMethod = {
       if (this.receiveOperationHandlers?.size > 0) {
         this.compileOperationSchemas()
           .then(() => {
-            const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+            const { operationId, matches } = routeReceivedMessage(event.data, this.compiledSchemas, receiveOperationIds);
             if (operationId === undefined) {
               const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
               console.log(\`Message matches \${reason}, so no operation handler was called.\`);
@@ -101,7 +101,7 @@ const websocketOnMessageMethod = {
  *
  * The JavaScript handler passes every message to the handlers of `registerMessageHandler`. When the client has handlers
  * of receive operations in its `receiveOperationHandlers` map, by operation id, it also passes a message to the handler of the operation
- * the message belongs to, and only to that one. For that it calls `parseMessage` and `routeMessage` of the module that `MessageRouter` renders,
+ * the message belongs to, and only to that one. For that it calls `routeReceivedMessage` of the module that `MessageRouter` renders,
  * which the client file has to require, and `compileOperationSchemas()` and `compiledSchemas` of the client.
  * A message that matches no operation, or more than one, is logged and reaches no operation handler.
  * When the client has an `_endpoint` at the time a message arrives, only the operations in its `receiveOperationIds` can match.

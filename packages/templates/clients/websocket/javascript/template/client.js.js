@@ -33,7 +33,7 @@ export default function ({ asyncapi, params }) {
         additionalDependencies={[
           'const { compileOperationSchemas } = require(\'./schemas\');',
           'const sendOperations = require(\'./sendOperations\');',
-          'const { parseMessage, routeMessage } = require(\'./messageRouter\');'
+          'const { routeReceivedMessage } = require(\'./messageRouter\');'
         ]}
       />
       <ClientClass clientName={clientName} serverUrl={serverUrl} endpoints={endpoints} title={title} sendOperations={sendOperations} receiveOperations={receiveOperations} />

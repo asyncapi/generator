@@ -147,7 +147,7 @@ exports[`Testing of Connect function render javascript Connect method 1`] = `
         if (this.receiveOperationHandlers?.size > 0) {
           this.compileOperationSchemas()
             .then(() => {
-              const { operationId, matches } = routeMessage(parseMessage(event.data), this.compiledSchemas, receiveOperationIds);
+              const { operationId, matches } = routeReceivedMessage(event.data, this.compiledSchemas, receiveOperationIds);
               if (operationId === undefined) {
                 const reason = matches.length > 1 ? \`more than one operation (\${matches.join(', ')})\` : 'no operation';
                 console.log(\`Message matches \${reason}, so no operation handler was called.\`);

@@ -91,14 +91,10 @@ import jakarta.inject.Inject;
 import java.util.UUID;"
 `;
 
-exports[`Testing of DependencyProvider function render javascript websockets file dependencies correctly 1`] = `
-"const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');"
-`;
+exports[`Testing of DependencyProvider function render javascript websockets file dependencies correctly 1`] = `"const WebSocket = require('ws');"`;
 
 exports[`Testing of DependencyProvider function render js websockets file dependecies correctly with additionalDependencies 1`] = `
 "const WebSocket = require('ws');
-const { compileSchemasByOperationId, validateMessage } = require('@asyncapi/keeper');
 const WebSocket = require('ws');
 const fetch = require('node-fetch');"
 `;

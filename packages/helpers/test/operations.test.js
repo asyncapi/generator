@@ -1,9 +1,10 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getOperationMessages, getMessageExamples } = require('@asyncapi/generator-helpers');
+const { getOperationMessages, getMessageExamples, getMessageExamplePayloads } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
+const MESSAGE_REQUIRED_ERROR = 'Message object must be provided.';
 
 async function getOperationsFromParsedDoc() {
   const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
@@ -48,7 +49,7 @@ describe('getMessageExamples integration test with AsyncAPI', () => {
   });
   
   it('Should throw an error when message is null', () => {
-    expect(() => getMessageExamples(null)).toThrow('Message object must be provided.');
+    expect(() => getMessageExamples(null)).toThrow(MESSAGE_REQUIRED_ERROR);
   });
 
   it('Should return all messages examples of an operation when operation exists', () => {
@@ -71,7 +72,35 @@ describe('getMessageExamples integration test with AsyncAPI', () => {
   });
 
   it('should throw error when message is undefined', () => {
-    expect(() => getMessageExamples(undefined)).toThrow('Message object must be provided.');
+    expect(() => getMessageExamples(undefined)).toThrow(MESSAGE_REQUIRED_ERROR);
   });
 });
 
+describe('getMessageExamplePayloads integration test with AsyncAPI', () => {
+  let document;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    document = parseResult.document;
+  });
+
+  it('should return the payload of every example of the message, in document order', () => {
+    const message = document.operations().get('multipleExamples').messages().all()[0];
+    expect(getMessageExamplePayloads(message)).toStrictEqual(['test', false, 123]);
+  });
+
+  it('should return an empty array when the message has no examples', () => {
+    const message = document.operations().get('noMessageExamples').messages().all()[0];
+    expect(getMessageExamplePayloads(message)).toStrictEqual([]);
+  });
+
+  it('should leave out an example that has headers and no payload', () => {
+    const message = document.components().messages().get('MessageWithHeadersOnlyExample');
+    expect(message.examples().all()).toHaveLength(2);
+    expect(getMessageExamplePayloads(message)).toStrictEqual(['test']);
+  });
+
+  it('should throw error when message is null', () => {
+    expect(() => getMessageExamplePayloads(null)).toThrow(MESSAGE_REQUIRED_ERROR);
+  });
+});

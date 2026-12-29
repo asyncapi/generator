@@ -1,6 +1,6 @@
 const path = require('path');
 const { Parser, fromFile } = require('@asyncapi/parser');
-const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst } = require('@asyncapi/generator-helpers');
+const { getClientName, getInfo, getTitle, toSnakeCase, toCamelCase, lowerFirst, upperFirst, toKebabCase, getChannelFileName, toSingleLine, toJSStringLiteral, escapeCommentEnd } = require('@asyncapi/generator-helpers');
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, './__fixtures__/asyncapi-websocket-query.yml');
@@ -247,5 +247,99 @@ describe('upperFirst', () => {
     const actualResult = upperFirst('a');
     const expectedResult = 'A';
     expect(actualResult).toBe(expectedResult);
+  });
+});
+
+describe('toKebabCase', () => {
+  it('should join the words of a title with dashes, in lower case', () => {
+    expect(toKebabCase('WebSockets echo server')).toBe('web-sockets-echo-server');
+  });
+
+  it('should split camelCase and drop characters that are not letters or digits', () => {
+    expect(toKebabCase('/chatRoom')).toBe('chat-room');
+  });
+
+  it('should convert snake_case with surrounding underscores', () => {
+    expect(toKebabCase('__FOO_BAR__')).toBe('foo-bar');
+  });
+
+  it('should keep an acronym as one word', () => {
+    expect(toKebabCase('Market Data Websocket API')).toBe('market-data-websocket-api');
+  });
+
+  it('should return empty string when input is empty', () => {
+    expect(toKebabCase('')).toBe('');
+  });
+});
+
+describe('getChannelFileName integration test with AsyncAPI', () => {
+  let channels;
+
+  beforeAll(async () => {
+    const parseResult = await fromFile(parser, asyncapi_v3_path).parse();
+    channels = parseResult.document.channels();
+  });
+
+  it('should return the id of the channel in kebab-case', () => {
+    expect(getChannelFileName(channels.get('wsBindingNoQuery'))).toBe('ws-binding-no-query');
+  });
+
+  it('should keep a digit with the word before it', () => {
+    expect(getChannelFileName(channels.get('marketDataV1'))).toBe('market-data-v1');
+  });
+});
+
+describe('toSingleLine', () => {
+  it('should replace every line feed with a space', () => {
+    const actualResult = toSingleLine('first line\nsecond line\nthird line');
+    const expectedResult = 'first line second line third line';
+    expect(actualResult).toBe(expectedResult);
+  });
+
+  it('should replace CRLF and lone carriage return line breaks with a space', () => {
+    const actualResult = toSingleLine('first line\r\nsecond line\rthird line');
+    const expectedResult = 'first line second line third line';
+    expect(actualResult).toBe(expectedResult);
+  });
+
+  it('should leave a string without line feeds unchanged', () => {
+    const actualResult = toSingleLine('single line');
+    const expectedResult = 'single line';
+    expect(actualResult).toBe(expectedResult);
+  });
+
+  it('should return a missing or empty value unchanged', () => {
+    expect(toSingleLine(undefined)).toBeUndefined();
+    expect(toSingleLine(null)).toBeNull();
+    expect(toSingleLine('')).toBe('');
+  });
+});
+
+describe('toJSStringLiteral', () => {
+  it('should put a plain text between single quotes', () => {
+    expect(toJSStringLiteral('./services/chat-room')).toBe('\'./services/chat-room\'');
+  });
+
+  it('should keep double quotes and escape single quotes', () => {
+    expect(toJSStringLiteral('it\'s {"a":1}')).toBe('\'it\\\'s {"a":1}\'');
+  });
+
+  it('should escape backslashes and line breaks', () => {
+    expect(toJSStringLiteral('a\\b\nc')).toBe('\'a\\\\b\\nc\'');
+  });
+});
+
+describe('escapeCommentEnd', () => {
+  it('should put a backslash inside every end of a block comment', () => {
+    expect(escapeCommentEnd('**/*.json and src/*/index.js')).toBe('**\\/*.json and src/*\\/index.js');
+  });
+
+  it('should leave a text without the end of a block comment unchanged', () => {
+    expect(escapeCommentEnd('a / b * c /* d')).toBe('a / b * c /* d');
+  });
+
+  it('should write a value that is not a string as text', () => {
+    expect(escapeCommentEnd(1)).toBe('1');
+    expect(escapeCommentEnd(false)).toBe('false');
   });
 });

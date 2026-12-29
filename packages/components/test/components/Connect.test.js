@@ -14,6 +14,14 @@ describe('Testing of Connect function', () => {
     expect(actual).toMatchSnapshot();
   });
 
+  test('javascript connect takes a channel and the values of the parameters in its address', () => {
+    const result = render(<Connect language='javascript' title='HoppscotchEchoWebSocketClient' />);
+
+    expect(result).toContain('getChannelUrl(channel, parameters = {}) {');
+    expect(result).toContain('connect(channel, parameters = {}) {');
+    expect(result).toContain('new WebSocket(url)');
+  });
+
   test('throws an error when unsupported language is provided', () => {
     expect(() => render(
       <Connect 

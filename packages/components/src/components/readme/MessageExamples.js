@@ -1,4 +1,4 @@
-import { getMessageExamples, getOperationMessages, toSnakeCase } from '@asyncapi/generator-helpers';
+import { getMessageExamplePayloads, getOperationMessages, toSnakeCase } from '@asyncapi/generator-helpers';
 import { Text } from '@asyncapi/generator-react-sdk';
 import { invalidOperation } from '../../utils/ErrorHandling';
 
@@ -78,9 +78,7 @@ export function MessageExamples({ operation }) {
 
   const messageExamples = [];
   messages.forEach((message) => {
-    const examples = getMessageExamples(message) || [];
-    examples.forEach((example) => {
-      const payload = example.payload();
+    getMessageExamplePayloads(message).forEach((payload) => {
       Object.values(languageConfig).forEach((language) => {
         messageExamples.push(renderExample(language, operationId, payload));
       });

@@ -2,11 +2,17 @@ const WSClient = require('./test/temp/snapshotTestResult/custom_client_hoppscotc
 // Example usage
 const wsClient = new WSClient();
 
-// Example of how custom message handler that operates on incoming messages can look like
+// Example of how custom message handler that operates on incoming messages can look like.
+// It gets every message the client receives.
 function myHandler(message) {
   console.log('====================');
   console.log('Just proving I got the message in myHandler:', message);
   console.log('====================');
+}
+
+// Example of a handler of one receive operation. It gets only the messages of the handleTimeStampMessage operation.
+function myTimeStampHandler(message) {
+  console.log('[handleTimeStampMessage] Received message:', message);
 }
 
 // Example of custom error handler
@@ -24,6 +30,7 @@ function outgoingProcessor(message) {
 
 async function main() {
   wsClient.registerMessageHandler(myHandler);
+  wsClient.registerHandleTimeStampMessageHandler(myTimeStampHandler);
   wsClient.registerErrorHandler(myErrorHandler);
   wsClient.registerOutgoingProcessor(outgoingProcessor);
 

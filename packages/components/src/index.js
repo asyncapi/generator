@@ -29,3 +29,6 @@ export { Close } from './components/example/Close';
 export { SendInvocations } from './components/example/SendInvocations';
 export { OutgoingProcessor } from './components/example/OutgoingProcessor';
 export { RegisterOutgoingProcessor } from './components/RegisterOutgoingProcessor';
+export { CompileOperationSchemas } from './components/CompileOperationSchemas';
+export { SendOperationsModule } from './components/SendOperationsModule';
+export { MessageRouter } from './components/MessageRouter';

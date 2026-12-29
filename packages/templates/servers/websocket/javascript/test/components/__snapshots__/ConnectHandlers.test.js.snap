@@ -1,0 +1,46 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`ConnectHandlers component keeps the end of a comment out of the summary, and sends nothing without an example 1`] = `
+"
+/**
+ * Send the test funds of the account, or of every account of an owner for an identifier such as demo/*\\\\/main.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendBalance = async (ws) => {
+  // Implement here your business logic that sends messages to a client after it connects.
+  // The AsyncAPI document has no example of a message for this operation, so nothing is sent yet. Send a message like this:
+  // const schemas = await compileOperationSchemas();
+  // sendOperations.sendBalance(message, ws, schemas.sendBalance);
+};
+"
+`;
+
+exports[`ConnectHandlers component renders nothing when the channel has no send operation 1`] = `""`;
+
+exports[`ConnectHandlers component renders one connect handler for every send operation of the channel, which sends the example message of the operation 1`] = `
+"
+/**
+ * Send the current order book of the symbol when a client connects.
+ * @param {object} ws WebSocket connection.
+ */
+service.sendBookSnapshot = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"bids\\":[{\\"price\\":\\"54350.40\\",\\"quantity\\":\\"0.5\\"}],\\"asks\\":[{\\"price\\":\\"54351.10\\",\\"quantity\\":\\"1.2\\"}]};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.sendBookSnapshot(message, ws, schemas.sendBookSnapshot);
+};
+
+/**
+ * Send every trade of the symbol.
+ * @param {object} ws WebSocket connection.
+ */
+service.streamTrades = async (ws) => {
+  const schemas = await compileOperationSchemas();
+  // An example message from the AsyncAPI document. Implement here your business logic that sends messages to a client after it connects.
+  const message = {\\"tradeId\\":880231,\\"price\\":\\"54350.40\\",\\"quantity\\":\\"0.25\\"};
+  // The message is sent only when a schema of the operation accepts it. A message that none accepts throws an error.
+  sendOperations.streamTrades(message, ws, schemas.streamTrades);
+};
+"
+`;

@@ -24,6 +24,32 @@ function myErrorHandler(error) {
 }"
 `;
 
+exports[`Testing of Handlers function render javascript handlers with receive operations 1`] = `
+"function handleNoMessageExamples(message) {
+  console.log('[noMessageExamples] Received message:', message);
+}
+
+function handleOneMessageExample(message) {
+  console.log('[oneMessageExample] Received message:', message);
+}
+
+function handleMultipleExamples(message) {
+  console.log('[multipleExamples] Received message:', message);
+}
+
+function handlePascalCaseOperation(message) {
+  console.log('[PascalCaseOperation] Received message:', message);
+}
+
+function handleReceiveMarketUpdate(message) {
+  console.log('[receiveMarketUpdate] Received message:', message);
+}
+
+function myErrorHandler(error) {
+  console.error('Errors from WebSocket:', error.message);
+}"
+`;
+
 exports[`Testing of Handlers function render python handlers with no receive operations (error handler only) 1`] = `
 "def custom_error_handler(error):
     print(f\\"WebSocket error: {error}\\")"

@@ -146,8 +146,11 @@ describe('WebSocket Clients Integration Tests', () => {
           const asyncapiOutputFile = await stat(path.join(outputPath, 'asyncapi.json'));
           expect(asyncapiOutputFile.isFile()).toBeTruthy();
 
+          // The client compiles its schemas with schemas.js, which is the file that reads the AsyncAPI document.
+          const schemas = await readFile(path.join(outputPath, 'schemas.js'), 'utf8');
+          expect(schemas).toContain('path.resolve(__dirname, \'./asyncapi.json\')');
           const client = await readFile(path.join(outputPath, 'client.js'), 'utf8');
-          expect(client).toContain('path.resolve(__dirname, \'./asyncapi.json\')');
+          expect(client).toContain('require(\'./schemas\')');
         }, 30000);
       });
     });

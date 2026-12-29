@@ -8,14 +8,14 @@ weight: 77
 {{#functions}}
 * [{{name}}](#{{name}}){{#if returns.length}} ⇒ `{{{returns.[0].type.names.[0]}}}`{{/if}}<br/>
   
-  {{{description}}}
+  {{#escapeBraces}}{{{description}}}{{/escapeBraces}}
 
 {{/functions}}
 {{#functions}}
 
 <a name="{{name}}"></a>
 ### {{name}}()
-{{description}}
+{{#escapeBraces}}{{description}}{{/escapeBraces}}
 
 {{#if params.length}}
 
@@ -24,7 +24,7 @@ weight: 77
 | Name | Type | Description |
 |------|------|-------------|
 {{#each params}}
-| {{name}} | `{{{type.names.[0]}}}` | {{description}} |
+| {{name}} | `{{{type.names.[0]}}}` | {{#escapeBraces}}{{description}}{{/escapeBraces}} |
 {{/each}}
 
 {{/if}}
@@ -34,7 +34,7 @@ weight: 77
 **Returns**
 
 {{#each returns}}
-- `{{{type.names.[0]}}}`{{#if description}} - {{description}}{{/if}}
+- `{{{type.names.[0]}}}`{{#if description}} - {{#escapeBraces}}{{description}}{{/escapeBraces}}{{/if}}
 {{/each}}
 
 {{/if}}

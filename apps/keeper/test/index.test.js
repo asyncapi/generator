@@ -346,6 +346,47 @@ describe('Integration Tests for message validation module', () => {
       expect(root.default.$ref).toBeUndefined();
     });
 
+    test('keeps shared schemas in their own $id resource scope', () => {
+      const root = {
+        $id: 'https://scope.example/root',
+        type: 'object',
+        definitions: { X: { type: 'string' } },
+        properties: {
+          child: {
+            $id: 'https://scope.example/child',
+            type: 'object',
+            definitions: { X: { type: 'integer' } },
+            properties: {}
+          }
+        }
+      };
+      const shared = { $ref: '#/definitions/X' };
+      root.properties.child.properties.value = shared;
+      root.properties.b = shared;
+      const validator = compileSchema(root);
+      expect(validateMessage(validator, { b: 'ok', child: { value: 42 } }).isValid).toBe(true);
+      expect(validateMessage(validator, { b: 42, child: { value: 42 } }).isValid).toBe(false);
+      expect(validateMessage(validator, { b: 'ok', child: { value: 'bad' } }).isValid).toBe(false);
+    });
+
+    test('rewrites recursion under a property named like a data keyword', () => {
+      const schema = { type: 'object', properties: {} };
+      schema.properties.default = schema;
+      const validator = compileSchema(schema);
+      expect(validateMessage(validator, {}).isValid).toBe(true);
+      expect(validateMessage(validator, { default: { default: {} } }).isValid).toBe(true);
+      expect(validateMessage(validator, { default: 1 }).isValid).toBe(false);
+    });
+
+    test('recomputes a failed rewrite when the schema object changes', () => {
+      const schema = { type: 'not-a-type' };
+      expect(() => compileSchema(schema)).toThrow();
+      schema.type = 'string';
+      const validator = compileSchema(schema);
+      expect(validateMessage(validator, 'ok').isValid).toBe(true);
+      expect(validateMessage(validator, 1).isValid).toBe(false);
+    });
+
     test('can retry compilation after a failed attempt registered its $id', () => {
       const schema = { $id: 'urn:review:needs-target-retry', $ref: 'urn:review:target-retry' };
       expect(() => compileSchema(schema)).toThrow();

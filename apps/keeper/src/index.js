@@ -131,6 +131,35 @@ function replaceCircularReferences(schema) {
   const dataMemo = new Map();
   const rootResource = { pointer: '', base: undefined };
   const dataKeys = new Set(['default', 'const', 'enum', 'examples', 'example']);
+  const schemaMapKeys = new Set([
+    'properties',
+    'patternProperties',
+    'definitions',
+    '$defs',
+    'dependentSchemas',
+    'dependencies'
+  ]);
+  const sameResource = (a, b) => {
+    if (a === b) {
+      return true;
+    }
+    return Boolean(a.base && b.base && a.base === b.base);
+  };
+  const findCompleted = (node, resource) => {
+    const entries = completedPaths.get(node);
+    if (!entries) {
+      return undefined;
+    }
+    return entries.find((entry) => sameResource(entry.resource, resource));
+  };
+  const rememberCompleted = (node, entry) => {
+    const entries = completedPaths.get(node);
+    if (entries) {
+      entries.push(entry);
+    } else {
+      completedPaths.set(node, [entry]);
+    }
+  };
 
   const cloneData = (value) => {
     if (value === null || typeof value !== 'object') {
@@ -156,17 +185,18 @@ function replaceCircularReferences(schema) {
     return result;
   };
 
-  const clone = (node, pointer, resource) => {
+  const clone = (node, pointer, resource, asSchemaMap = false) => {
     if (node === null || typeof node !== 'object') {
       return node;
     }
     if (ancestorPaths.has(node)) {
       return referenceToAncestor(ancestorPaths.get(node), resource);
     }
-    if (completedPaths.has(node)) {
-      return referenceToTarget(completedPaths.get(node), resource);
+    const completed = findCompleted(node, asSchemaMap ? resource : resourceForNode(node, pointer, resource));
+    if (completed) {
+      return referenceToTarget(completed, resource);
     }
-    const nodeResource = resourceForNode(node, pointer, resource);
+    const nodeResource = asSchemaMap ? resource : resourceForNode(node, pointer, resource);
     ancestorPaths.set(node, { pointer, resource: nodeResource });
     let result;
     if (Array.isArray(node)) {
@@ -175,14 +205,21 @@ function replaceCircularReferences(schema) {
       result = {};
       for (const key of Object.keys(node)) {
         const escapedKey = encodeURIComponent(escapeJsonPointerSegment(key));
-        const value = dataKeys.has(key)
-          ? cloneData(node[key])
-          : clone(node[key], `${pointer}/${escapedKey}`, nodeResource);
+        let value;
+        if (asSchemaMap) {
+          value = clone(node[key], `${pointer}/${escapedKey}`, nodeResource);
+        } else if (schemaMapKeys.has(key)) {
+          value = clone(node[key], `${pointer}/${escapedKey}`, nodeResource, true);
+        } else if (dataKeys.has(key)) {
+          value = cloneData(node[key]);
+        } else {
+          value = clone(node[key], `${pointer}/${escapedKey}`, nodeResource);
+        }
         copyOwnProperty(result, key, value);
       }
     }
     ancestorPaths.delete(node);
-    completedPaths.set(node, { pointer, resource: nodeResource });
+    rememberCompleted(node, { pointer, resource: nodeResource });
     return result;
   };
 
@@ -220,6 +257,7 @@ export function compileSchema(schema) {
     }
   }
   const schemasBefore = new Set(Object.keys(ajv.schemas));
+  const refsBefore = new Set(Object.keys(ajv.refs || {}));
   let compiled;
   try {
     compiled = ajv.compile(rewritten);
@@ -227,14 +265,26 @@ export function compileSchema(schema) {
     // AJV may register $id values before compilation fails. Remove only the
     // registrations added by this failed attempt so a later retry can compile
     // the same rewritten schema after its missing targets exist.
+    const addedIds = new Set();
     for (const id of Object.keys(ajv.schemas)) {
       if (!schemasBefore.has(id)) {
-        try {
-          ajv.removeSchema(id);
-        } catch {
-          // Ignore cleanup errors and preserve the original compile failure.
-        }
+        addedIds.add(id);
       }
+    }
+    for (const id of Object.keys(ajv.refs || {})) {
+      if (!refsBefore.has(id)) {
+        addedIds.add(id);
+      }
+    }
+    for (const id of addedIds) {
+      try {
+        ajv.removeSchema(id);
+      } catch {
+        // Ignore cleanup errors and preserve the original compile failure.
+      }
+    }
+    if (cacheable) {
+      rewrittenSchemaCache.delete(schema);
     }
     throw error;
   }

@@ -21,6 +21,8 @@ Synchronously compiles a single JSON Schema into a validator function.
 **Returns** `function` — a compiled validator function.
 **Throws** if AJV cannot compile the schema.
 
+Circular object references in the schema are rewritten to local JSON Pointer `$ref`s before compilation, so recursive schemas (for example a message whose replies are messages of the same type) compile and validate nested values.
+
 #### `compileSchemas(schemas)`
 
 Synchronously compiles an array of schemas.

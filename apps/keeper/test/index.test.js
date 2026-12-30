@@ -9,6 +9,7 @@ import {
 
 const parser = new Parser();
 const asyncapi_v3_path = path.resolve(__dirname, '../test/__fixtures__/asyncapi-message-validation.yml');
+const asyncapi_recursive_path = path.resolve(__dirname, '../test/__fixtures__/asyncapi-recursive-payload.yml');
 
 // Single helper function that can be used differently
 async function parseAsyncAPIFile() {
@@ -132,6 +133,53 @@ describe('Integration Tests for message validation module', () => {
       await expect(
         compileSchemasByOperationId(invalidPath, 'sendHelloMessage')
       ).rejects.toThrow(/^Failed to parse AsyncAPI document:/);
+    });
+  });
+
+  describe('Recursive payload schemas', () => {
+    let compiledSchema;
+
+    beforeAll(async () => {
+      const compiledSchemas = await compileSchemasByOperationId(asyncapi_recursive_path, 'sendComment');
+      expect(compiledSchemas.length).toBe(1);
+      compiledSchema = compiledSchemas[0];
+    });
+
+    test('should validate a nested recursive message', () => {
+      const result = validateMessage(compiledSchema, {
+        text: 'a',
+        replies: [{ text: 'b', replies: [{ text: 'c' }] }]
+      });
+      expect(result.isValid).toBe(true);
+    });
+
+    test('should reject a nested reply that misses a required field', () => {
+      const result = validateMessage(compiledSchema, {
+        text: 'a',
+        replies: [{ text: 'b', replies: [{}] }]
+      });
+      expect(result.isValid).toBe(false);
+      expect(result.validationErrors.length).toBeGreaterThan(0);
+    });
+
+    test('should reject a top-level message that misses a required field', () => {
+      const result = validateMessage(compiledSchema, { replies: [] });
+      expect(result.isValid).toBe(false);
+    });
+
+    test('should compile a circular schema object without mutating it', () => {
+      const node = {
+        type: 'object',
+        required: ['name'],
+        properties: { name: { type: 'string' } }
+      };
+      node.properties.children = { type: 'array', items: node };
+
+      const validator = compileSchema(node);
+
+      expect(validateMessage(validator, { name: 'a', children: [{ name: 'b' }] }).isValid).toBe(true);
+      expect(validateMessage(validator, { name: 'a', children: [{}] }).isValid).toBe(false);
+      expect(node.properties.children.items).toBe(node);
     });
   });
 });

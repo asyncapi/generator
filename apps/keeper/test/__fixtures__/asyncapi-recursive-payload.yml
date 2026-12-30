@@ -1,0 +1,32 @@
+asyncapi: 3.0.0
+info:
+  title: Comments
+  version: 1.0.0
+servers:
+  local:
+    host: localhost:8765
+    protocol: ws
+channels:
+  comments:
+    address: /
+    messages:
+      comment:
+        payload:
+          $ref: '#/components/schemas/Comment'
+operations:
+  sendComment:
+    action: send
+    channel:
+      $ref: '#/channels/comments'
+components:
+  schemas:
+    Comment:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+        replies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'

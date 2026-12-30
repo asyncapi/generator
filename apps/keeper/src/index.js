@@ -4,13 +4,66 @@ import Ajv from 'ajv';
 const ajv = new Ajv({ strict: false, allErrors: true });
 
 /**
+ * Escapes a single segment for use in a JSON Pointer (RFC 6901).
+ * @param {string} segment - The raw key of an object property.
+ * @returns {string} The escaped segment.
+ */
+function escapeJsonPointerSegment(segment) {
+  return String(segment).replace(/~/g, '~0').replace(/\//g, '~1');
+}
+
+/**
+ * Clones a JSON Schema and replaces circular object references with local `$ref`
+ * pointers into the cloned schema. The AsyncAPI Parser turns a circular `$ref`
+ * in a recursive payload (for example a comment whose replies are comments) into
+ * an object that contains itself, which makes AJV recurse until the stack
+ * overflows. Local JSON Pointer `$ref`s let AJV compile and validate the
+ * recursion instead.
+ * @param {object} schema - The JSON Schema to clone.
+ * @returns {object} A clone with circular references expressed as `$ref` objects.
+ */
+function replaceCircularReferences(schema) {
+  if (schema === null || typeof schema !== 'object') {
+    return schema;
+  }
+
+  const ancestorPaths = new Map();
+
+  const clone = (node, pointer) => {
+    if (node === null || typeof node !== 'object') {
+      return node;
+    }
+    if (ancestorPaths.has(node)) {
+      return { $ref: `#${ancestorPaths.get(node)}` };
+    }
+    ancestorPaths.set(node, pointer);
+    let result;
+    if (Array.isArray(node)) {
+      result = node.map((item, index) => clone(item, `${pointer}/${index}`));
+    } else {
+      result = {};
+      for (const key of Object.keys(node)) {
+        const escapedKey = escapeJsonPointerSegment(key);
+        result[key] = clone(node[key], `${pointer}/${escapedKey}`);
+      }
+    }
+    ancestorPaths.delete(node);
+    return result;
+  };
+
+  return clone(schema, '');
+}
+
+/**
  * Compiles a single JSON Schema for validation.
+ * Circular references in the schema are rewritten as local `$ref` pointers
+ * before compilation, so recursive schemas are supported.
  * @param {object} schema - The JSON Schema object to compile.
  * @returns {function} A compiled schema validator function.
  * @throws {Error} Throws error if AJV cannot compile the schema.
  */
 export function compileSchema(schema) {
-  return ajv.compile(schema);
+  return ajv.compile(replaceCircularReferences(schema));
 }
 
 /**

@@ -185,6 +185,7 @@ function replaceCircularReferences(schema) {
     return result;
   };
 
+  const pointerAliases = [];
   const clone = (node, pointer, resource, asSchemaMap = false) => {
     if (node === null || typeof node !== 'object') {
       return node;
@@ -192,11 +193,18 @@ function replaceCircularReferences(schema) {
     if (ancestorPaths.has(node)) {
       return referenceToAncestor(ancestorPaths.get(node), resource);
     }
-    const completed = findCompleted(node, asSchemaMap ? resource : resourceForNode(node, pointer, resource));
+    const nodeResource = asSchemaMap ? resource : resourceForNode(node, pointer, resource);
+    const completed = findCompleted(node, nodeResource);
     if (completed) {
+      if (completed.pointer !== pointer && sameResource(completed.resource, nodeResource)) {
+        const fromFragment = pointer.slice(nodeResource.pointer.length);
+        const toFragment = completed.pointer.slice(completed.resource.pointer.length);
+        if (fromFragment && fromFragment !== toFragment) {
+          pointerAliases.push({ fromFragment, toFragment, base: nodeResource.base });
+        }
+      }
       return referenceToTarget(completed, resource);
     }
-    const nodeResource = asSchemaMap ? resource : resourceForNode(node, pointer, resource);
     ancestorPaths.set(node, { pointer, resource: nodeResource });
     let result;
     if (Array.isArray(node)) {
@@ -223,7 +231,55 @@ function replaceCircularReferences(schema) {
     return result;
   };
 
-  return clone(schema, '', rootResource);
+  const rewritten = clone(schema, '', rootResource);
+  if (pointerAliases.length === 0) {
+    return rewritten;
+  }
+  const rewriteReference = (reference) => {
+    for (const alias of pointerAliases) {
+      const matches = (fragment) =>
+        fragment === alias.fromFragment || fragment.startsWith(`${alias.fromFragment}/`);
+      const replace = (fragment) =>
+        `${alias.toFragment}${fragment.slice(alias.fromFragment.length)}`;
+      if (reference.startsWith('#')) {
+        const fragment = reference.slice(1);
+        if (matches(fragment)) {
+          return `#${replace(fragment)}`;
+        }
+      }
+      if (alias.base) {
+        const prefix = `${alias.base.replace(/#.*$/, '')}#`;
+        if (reference.startsWith(prefix)) {
+          const fragment = reference.slice(prefix.length);
+          if (matches(fragment)) {
+            return `${prefix}${replace(fragment)}`;
+          }
+        }
+      }
+    }
+    return reference;
+  };
+  const rewriteSchemaReferences = (value) => {
+    if (value === null || typeof value !== 'object') {
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        rewriteSchemaReferences(item);
+      }
+      return;
+    }
+    if (typeof value.$ref === 'string') {
+      value.$ref = rewriteReference(value.$ref);
+    }
+    for (const key of Object.keys(value)) {
+      if (!dataKeys.has(key)) {
+        rewriteSchemaReferences(value[key]);
+      }
+    }
+  };
+  rewriteSchemaReferences(rewritten);
+  return rewritten;
 }
 
 const compiledSchemaCache = new WeakMap();
@@ -258,6 +314,7 @@ export function compileSchema(schema) {
   }
   const schemasBefore = new Set(Object.keys(ajv.schemas));
   const refsBefore = new Set(Object.keys(ajv.refs || {}));
+  const anonymousRefBefore = ajv.refs ? ajv.refs[''] : undefined;
   let compiled;
   try {
     compiled = ajv.compile(rewritten);
@@ -282,6 +339,12 @@ export function compileSchema(schema) {
       } catch {
         // Ignore cleanup errors and preserve the original compile failure.
       }
+    }
+    if (ajv._cache && typeof ajv._cache.delete === 'function') {
+      ajv._cache.delete(rewritten);
+    }
+    if (anonymousRefBefore !== undefined && ajv.refs && ajv.refs[''] !== anonymousRefBefore) {
+      ajv.refs[''] = anonymousRefBefore;
     }
     if (cacheable) {
       rewrittenSchemaCache.delete(schema);

@@ -378,6 +378,32 @@ describe('Integration Tests for message validation module', () => {
       expect(validateMessage(validator, { default: 1 }).isValid).toBe(false);
     });
 
+    test('keeps existing references into shared schema descendants', () => {
+      const shared = { properties: { x: { type: 'string' } } };
+      const root = {
+        type: 'object',
+        properties: {
+          value: { $ref: '#/definitions/B/properties/x' }
+        },
+        definitions: { A: shared, B: shared }
+      };
+      const validator = compileSchema(root);
+      expect(validateMessage(validator, { value: 'ok' }).isValid).toBe(true);
+      expect(validateMessage(validator, { value: 1 }).isValid).toBe(false);
+    });
+
+    test('does not retain failed anonymous compilations in the AJV cache', () => {
+      compileSchema({ type: 'string' });
+      const bad = { type: 'bad' };
+      for (let i = 0; i < 20; i++) {
+        expect(() => compileSchema(bad)).toThrow();
+      }
+      bad.type = 'string';
+      const validator = compileSchema(bad);
+      expect(validateMessage(validator, 'ok').isValid).toBe(true);
+      expect(validateMessage(validator, 1).isValid).toBe(false);
+    });
+
     test('recomputes a failed rewrite when the schema object changes', () => {
       const schema = { type: 'not-a-type' };
       expect(() => compileSchema(schema)).toThrow();

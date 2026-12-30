@@ -29,13 +29,38 @@ function resolveResourceBase(id, base) {
 
 /**
  * Returns the resource scope for a cloned node, starting a new resource when
- * the node declares a non-empty `$id`.
+ * the node declares a non-empty `$id` that is not a fragment-only identifier.
+ * A fragment-only `$id` (for example `#comment`) is an anchor inside the
+ * enclosing resource, not a new resource.
  */
 function resourceForNode(node, pointer, resource) {
-  if (!Array.isArray(node) && typeof node.$id === 'string' && node.$id.length > 0) {
+  if (
+    !Array.isArray(node) &&
+    typeof node.$id === 'string' &&
+    node.$id.length > 0 &&
+    !node.$id.startsWith('#')
+  ) {
     return { pointer, base: resolveResourceBase(node.$id, resource.base) };
   }
   return resource;
+}
+
+/**
+ * Copies a schema key as an own data property. A plain assignment for
+ * `__proto__` would invoke the inherited setter instead of keeping the value
+ * (for example inside `const`).
+ */
+function copyOwnProperty(target, key, value) {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+  } else {
+    target[key] = value;
+  }
 }
 
 /**
@@ -45,7 +70,7 @@ function resourceForNode(node, pointer, resource) {
  * reference that resolves to the wrong schema.
  */
 function referenceToAncestor(ancestor, resource) {
-  const fragment = ancestor.pointer.slice(resource.pointer.length);
+  const fragment = ancestor.pointer.slice(ancestor.resource.pointer.length);
   if (ancestor.resource === resource) {
     return { $ref: `#${fragment}` };
   }
@@ -94,7 +119,7 @@ function replaceCircularReferences(schema) {
       result = {};
       for (const key of Object.keys(node)) {
         const escapedKey = encodeURIComponent(escapeJsonPointerSegment(key));
-        result[key] = clone(node[key], `${pointer}/${escapedKey}`, nodeResource);
+        copyOwnProperty(result, key, clone(node[key], `${pointer}/${escapedKey}`, nodeResource));
       }
     }
     ancestorPaths.delete(node);

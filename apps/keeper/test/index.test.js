@@ -215,6 +215,63 @@ describe('Integration Tests for message validation module', () => {
       expect(validateMessage(validator, { text: 'a', child: { back: {} } }).isValid).toBe(false);
     });
 
+    test('keeps the enclosing resource for a fragment-only $id on a recursive node', () => {
+      const schema = {
+        type: 'object',
+        properties: {}
+      };
+      const comment = {
+        $id: '#comment',
+        type: 'object',
+        required: ['text'],
+        properties: { text: { type: 'string' } }
+      };
+      comment.properties.reply = comment;
+      schema.properties.comment = comment;
+      const validator = compileSchema(schema);
+      expect(
+        validateMessage(validator, { comment: { text: 'a', reply: { text: 'b' } } }).isValid
+      ).toBe(true);
+      expect(
+        validateMessage(validator, { comment: { text: 'a', reply: { reply: { text: 'c' } } } }).isValid
+      ).toBe(false);
+    });
+
+    test('resolves a cross-$id cycle that targets a non-root node', () => {
+      const root = {
+        $id: 'https://review.example/root2',
+        type: 'object',
+        properties: {
+          a: {
+            type: 'object',
+            required: ['text'],
+            properties: { text: { type: 'string' } }
+          }
+        }
+      };
+      const a = root.properties.a;
+      a.properties.b = {
+        $id: 'https://review.example/b2',
+        type: 'object',
+        properties: {}
+      };
+      a.properties.b.properties.back = a;
+      const validator = compileSchema(root);
+      expect(
+        validateMessage(validator, { a: { text: 'y', b: { back: { text: 'z' } } } }).isValid
+      ).toBe(true);
+      expect(
+        validateMessage(validator, { a: { text: 'y', b: { back: { a: { text: 'q' } } } } }).isValid
+      ).toBe(false);
+    });
+
+    test('preserves an own __proto__ key in const schema data', () => {
+      const schema = JSON.parse('{"const":{"__proto__":{"x":1}}}');
+      const validator = compileSchema(schema);
+      expect(validateMessage(validator, JSON.parse('{"__proto__":{"x":1}}')).isValid).toBe(true);
+      expect(validateMessage(validator, {}).isValid).toBe(false);
+    });
+
     test('rejects a recursive reference across $id scope without an absolute resource URI', () => {
       const root = { type: 'object', properties: {} };
       root.properties.child = { $id: 'https://review.example/child', type: 'object', properties: {} };

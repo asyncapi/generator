@@ -182,4 +182,53 @@ describe('Integration Tests for message validation module', () => {
       expect(node.properties.children.items).toBe(node);
     });
   });
+
+  describe('Recursive schema edge cases', () => {
+    test('percent-encodes pointer segments in generated references', () => {
+      const inner = { type: 'object', properties: {} };
+      inner.properties.self = inner;
+      const schema = { type: 'object', properties: { 'rate%': inner } };
+      const validator = compileSchema(schema);
+      expect(validateMessage(validator, { 'rate%': { self: { self: {} } } }).isValid).toBe(true);
+      expect(validateMessage(validator, { 'rate%': { self: 42 } }).isValid).toBe(false);
+    });
+
+    test('resolves a recursive reference across nested $id scopes', () => {
+      const root = {
+        $id: 'https://review.example/root',
+        type: 'object',
+        required: ['text'],
+        properties: {
+          text: { type: 'string' },
+          child: {
+            $id: 'https://review.example/child',
+            type: 'object',
+            properties: {}
+          }
+        }
+      };
+      root.properties.child.properties.back = root;
+      const validator = compileSchema(root);
+      expect(
+        validateMessage(validator, { text: 'a', child: { back: { text: 'b' } } }).isValid
+      ).toBe(true);
+      expect(validateMessage(validator, { text: 'a', child: { back: {} } }).isValid).toBe(false);
+    });
+
+    test('rejects a recursive reference across $id scope without an absolute resource URI', () => {
+      const root = { type: 'object', properties: {} };
+      root.properties.child = { $id: 'https://review.example/child', type: 'object', properties: {} };
+      root.properties.child.properties.back = root;
+      expect(() => compileSchema(root)).toThrow(/recursive reference across an \$id scope/);
+    });
+
+    test('reuses the compiled validator for the same schema object', () => {
+      const schema = { $id: 'urn:review:s', type: 'object', required: ['name'], properties: { name: { type: 'string' } } };
+      const compiled = compileSchemas([schema, schema]);
+      expect(compiled).toHaveLength(2);
+      expect(compiled[0]).toBe(compiled[1]);
+      expect(validateMessage(compiled[0], { name: 'a' }).isValid).toBe(true);
+      expect(validateMessage(compiled[1], {}).isValid).toBe(false);
+    });
+  });
 });

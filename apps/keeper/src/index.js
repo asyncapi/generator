@@ -13,12 +13,60 @@ function escapeJsonPointerSegment(segment) {
 }
 
 /**
+ * Resolves a JSON Schema `$id` against the enclosing resource base, if the
+ * result can be expressed as an absolute URI.
+ * @param {string} id - The raw `$id` value.
+ * @param {string|undefined} base - The nearest enclosing absolute resource URI.
+ * @returns {string|undefined} The absolute resource URI, or undefined.
+ */
+function resolveResourceBase(id, base) {
+  try {
+    return new URL(id, base).href;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Returns the resource scope for a cloned node, starting a new resource when
+ * the node declares a non-empty `$id`.
+ */
+function resourceForNode(node, pointer, resource) {
+  if (!Array.isArray(node) && typeof node.$id === 'string' && node.$id.length > 0) {
+    return { pointer, base: resolveResourceBase(node.$id, resource.base) };
+  }
+  return resource;
+}
+
+/**
+ * Builds a `$ref` to an ancestor node, relative to the current `$id` resource.
+ * References across resource boundaries use the ancestor resource's absolute
+ * URI; if that cannot be expressed, compilation fails instead of emitting a
+ * reference that resolves to the wrong schema.
+ */
+function referenceToAncestor(ancestor, resource) {
+  const fragment = ancestor.pointer.slice(resource.pointer.length);
+  if (ancestor.resource === resource) {
+    return { $ref: `#${fragment}` };
+  }
+  if (!ancestor.resource.base) {
+    throw new Error(
+      'Cannot express a recursive reference across an $id scope without an absolute resource URI.'
+    );
+  }
+  return {
+    $ref: fragment ? `${ancestor.resource.base}#${fragment}` : ancestor.resource.base
+  };
+}
+
+/**
  * Clones a JSON Schema and replaces circular object references with local `$ref`
  * pointers into the cloned schema. The AsyncAPI Parser turns a circular `$ref`
  * in a recursive payload (for example a comment whose replies are comments) into
  * an object that contains itself, which makes AJV recurse until the stack
  * overflows. Local JSON Pointer `$ref`s let AJV compile and validate the
- * recursion instead.
+ * recursion instead. Pointer segments are percent-encoded for URI fragments,
+ * and references that cross an `$id` resource use the target resource's URI.
  * @param {object} schema - The JSON Schema to clone.
  * @returns {object} A clone with circular references expressed as `$ref` objects.
  */
@@ -28,42 +76,58 @@ function replaceCircularReferences(schema) {
   }
 
   const ancestorPaths = new Map();
+  const rootResource = { pointer: '', base: undefined };
 
-  const clone = (node, pointer) => {
+  const clone = (node, pointer, resource) => {
     if (node === null || typeof node !== 'object') {
       return node;
     }
     if (ancestorPaths.has(node)) {
-      return { $ref: `#${ancestorPaths.get(node)}` };
+      return referenceToAncestor(ancestorPaths.get(node), resource);
     }
-    ancestorPaths.set(node, pointer);
+    const nodeResource = resourceForNode(node, pointer, resource);
+    ancestorPaths.set(node, { pointer, resource: nodeResource });
     let result;
     if (Array.isArray(node)) {
-      result = node.map((item, index) => clone(item, `${pointer}/${index}`));
+      result = node.map((item, index) => clone(item, `${pointer}/${index}`, nodeResource));
     } else {
       result = {};
       for (const key of Object.keys(node)) {
-        const escapedKey = escapeJsonPointerSegment(key);
-        result[key] = clone(node[key], `${pointer}/${escapedKey}`);
+        const escapedKey = encodeURIComponent(escapeJsonPointerSegment(key));
+        result[key] = clone(node[key], `${pointer}/${escapedKey}`, nodeResource);
       }
     }
     ancestorPaths.delete(node);
     return result;
   };
 
-  return clone(schema, '');
+  return clone(schema, '', rootResource);
 }
+
+const compiledSchemaCache = new WeakMap();
 
 /**
  * Compiles a single JSON Schema for validation.
  * Circular references in the schema are rewritten as local `$ref` pointers
- * before compilation, so recursive schemas are supported.
+ * before compilation, so recursive schemas are supported. Repeated calls with
+ * the same schema object return the cached validator, so a schema with `$id`
+ * can be compiled more than once against the shared AJV instance.
  * @param {object} schema - The JSON Schema object to compile.
  * @returns {function} A compiled schema validator function.
  * @throws {Error} Throws error if AJV cannot compile the schema.
  */
 export function compileSchema(schema) {
-  return ajv.compile(replaceCircularReferences(schema));
+  if (schema !== null && typeof schema === 'object') {
+    const cached = compiledSchemaCache.get(schema);
+    if (cached) {
+      return cached;
+    }
+  }
+  const compiled = ajv.compile(replaceCircularReferences(schema));
+  if (schema !== null && typeof schema === 'object') {
+    compiledSchemaCache.set(schema, compiled);
+  }
+  return compiled;
 }
 
 /**

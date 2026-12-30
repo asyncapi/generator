@@ -279,6 +279,82 @@ describe('Integration Tests for message validation module', () => {
       expect(() => compileSchema(root)).toThrow(/recursive reference across an \$id scope/);
     });
 
+    test('replaces an anchor fragment when pointing into an anchored $id resource', () => {
+      const root = {
+        $id: 'https://review.example/root#anchor',
+        type: 'object',
+        properties: {
+          a: { type: 'string' },
+          inner: {
+            $id: 'https://review.example/child',
+            type: 'object',
+            properties: {}
+          }
+        }
+      };
+      root.properties.inner.properties.back = root.properties.a;
+      root.properties.inner.properties.anchor = root;
+      const validator = compileSchema(root);
+      expect(
+        validateMessage(validator, {
+          a: 'top',
+          inner: { back: 'nested', anchor: { a: 'x' } }
+        }).isValid
+      ).toBe(true);
+      expect(
+        validateMessage(validator, {
+          a: 'top',
+          inner: { back: 42 }
+        }).isValid
+      ).toBe(false);
+    });
+
+    test('handles shared schema nodes and shared default data without expanding paths', () => {
+      const node = {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'integer' } }
+      };
+      const sharedDefault = { id: 1 };
+      const root = { type: 'object', properties: {}, default: sharedDefault };
+      let current = root;
+      for (let i = 0; i < 18; i++) {
+        const next = {
+          type: 'object',
+          properties: {},
+          default: sharedDefault
+        };
+        current.properties.left = next;
+        current.properties.right = next;
+        current = next;
+      }
+      current.properties.leafA = node;
+      current.properties.leafB = node;
+      const started = Date.now();
+      const validator = compileSchema(root);
+      expect(Date.now() - started).toBeLessThan(2000);
+      let validInput = { leafA: { id: 1 }, leafB: { id: 2 } };
+      let invalidInput = { leafA: { id: 'bad' } };
+      for (let i = 0; i < 18; i++) {
+        validInput = { left: validInput };
+        invalidInput = { left: invalidInput };
+      }
+      expect(validateMessage(validator, {}).isValid).toBe(true);
+      expect(validateMessage(validator, validInput).isValid).toBe(true);
+      expect(validateMessage(validator, invalidInput).isValid).toBe(false);
+      expect(root.default).toEqual({ id: 1 });
+      expect(root.default.$ref).toBeUndefined();
+    });
+
+    test('can retry compilation after a failed attempt registered its $id', () => {
+      const schema = { $id: 'urn:review:needs-target-retry', $ref: 'urn:review:target-retry' };
+      expect(() => compileSchema(schema)).toThrow();
+      compileSchema({ $id: 'urn:review:target-retry', type: 'string' });
+      const validator = compileSchema(schema);
+      expect(validateMessage(validator, 'ok').isValid).toBe(true);
+      expect(validateMessage(validator, 1).isValid).toBe(false);
+    });
+
     test('reuses the compiled validator for the same schema object', () => {
       const schema = { $id: 'urn:review:s', type: 'object', required: ['name'], properties: { name: { type: 'string' } } };
       const compiled = compileSchemas([schema, schema]);

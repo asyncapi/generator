@@ -79,9 +79,31 @@ function referenceToAncestor(ancestor, resource) {
       'Cannot express a recursive reference across an $id scope without an absolute resource URI.'
     );
   }
-  return {
-    $ref: fragment ? `${ancestor.resource.base}#${fragment}` : ancestor.resource.base
-  };
+  if (!fragment) {
+    return { $ref: ancestor.resource.base };
+  }
+  // A URI fragment in an $id is an anchor, not a pointer prefix. Adding a
+  // JSON Pointer replaces that fragment; the anchor is kept only when the
+  // reference targets the anchored resource itself.
+  const base = ancestor.resource.base.replace(/#.*$/, '');
+  return { $ref: `${base}#${fragment}` };
+}
+
+function referenceToTarget(target, resource) {
+  if (target.resource === resource) {
+    return { $ref: `#${target.pointer.slice(target.resource.pointer.length)}` };
+  }
+  if (!target.resource.base) {
+    throw new Error(
+      'Cannot express a reference across an $id scope without an absolute resource URI.'
+    );
+  }
+  const fragment = target.pointer.slice(target.resource.pointer.length);
+  if (!fragment) {
+    return { $ref: target.resource.base };
+  }
+  const base = target.resource.base.replace(/#.*$/, '');
+  return { $ref: `${base}#${fragment}` };
 }
 
 /**
@@ -92,6 +114,10 @@ function referenceToAncestor(ancestor, resource) {
  * overflows. Local JSON Pointer `$ref`s let AJV compile and validate the
  * recursion instead. Pointer segments are percent-encoded for URI fragments,
  * and references that cross an `$id` resource use the target resource's URI.
+ * Completed schema nodes are tracked so a shared schema is cloned once and
+ * later occurrences become references instead of expanding again. Data
+ * keywords such as `default`, `const`, and `enum` are cloned as data, with
+ * shared values kept shared and no `$ref` inserted.
  * @param {object} schema - The JSON Schema to clone.
  * @returns {object} A clone with circular references expressed as `$ref` objects.
  */
@@ -101,7 +127,34 @@ function replaceCircularReferences(schema) {
   }
 
   const ancestorPaths = new Map();
+  const completedPaths = new Map();
+  const dataMemo = new Map();
   const rootResource = { pointer: '', base: undefined };
+  const dataKeys = new Set(['default', 'const', 'enum', 'examples', 'example']);
+
+  const cloneData = (value) => {
+    if (value === null || typeof value !== 'object') {
+      return value;
+    }
+    if (dataMemo.has(value)) {
+      return dataMemo.get(value);
+    }
+    let result;
+    if (Array.isArray(value)) {
+      result = [];
+      dataMemo.set(value, result);
+      for (const item of value) {
+        result.push(cloneData(item));
+      }
+    } else {
+      result = {};
+      dataMemo.set(value, result);
+      for (const key of Object.keys(value)) {
+        copyOwnProperty(result, key, cloneData(value[key]));
+      }
+    }
+    return result;
+  };
 
   const clone = (node, pointer, resource) => {
     if (node === null || typeof node !== 'object') {
@@ -109,6 +162,9 @@ function replaceCircularReferences(schema) {
     }
     if (ancestorPaths.has(node)) {
       return referenceToAncestor(ancestorPaths.get(node), resource);
+    }
+    if (completedPaths.has(node)) {
+      return referenceToTarget(completedPaths.get(node), resource);
     }
     const nodeResource = resourceForNode(node, pointer, resource);
     ancestorPaths.set(node, { pointer, resource: nodeResource });
@@ -119,10 +175,14 @@ function replaceCircularReferences(schema) {
       result = {};
       for (const key of Object.keys(node)) {
         const escapedKey = encodeURIComponent(escapeJsonPointerSegment(key));
-        copyOwnProperty(result, key, clone(node[key], `${pointer}/${escapedKey}`, nodeResource));
+        const value = dataKeys.has(key)
+          ? cloneData(node[key])
+          : clone(node[key], `${pointer}/${escapedKey}`, nodeResource);
+        copyOwnProperty(result, key, value);
       }
     }
     ancestorPaths.delete(node);
+    completedPaths.set(node, { pointer, resource: nodeResource });
     return result;
   };
 
@@ -130,6 +190,7 @@ function replaceCircularReferences(schema) {
 }
 
 const compiledSchemaCache = new WeakMap();
+const rewrittenSchemaCache = new WeakMap();
 
 /**
  * Compiles a single JSON Schema for validation.
@@ -148,8 +209,36 @@ export function compileSchema(schema) {
       return cached;
     }
   }
-  const compiled = ajv.compile(replaceCircularReferences(schema));
-  if (schema !== null && typeof schema === 'object') {
+  const cacheable = schema !== null && typeof schema === 'object';
+  let rewritten;
+  if (cacheable && rewrittenSchemaCache.has(schema)) {
+    rewritten = rewrittenSchemaCache.get(schema);
+  } else {
+    rewritten = replaceCircularReferences(schema);
+    if (cacheable) {
+      rewrittenSchemaCache.set(schema, rewritten);
+    }
+  }
+  const schemasBefore = new Set(Object.keys(ajv.schemas));
+  let compiled;
+  try {
+    compiled = ajv.compile(rewritten);
+  } catch (error) {
+    // AJV may register $id values before compilation fails. Remove only the
+    // registrations added by this failed attempt so a later retry can compile
+    // the same rewritten schema after its missing targets exist.
+    for (const id of Object.keys(ajv.schemas)) {
+      if (!schemasBefore.has(id)) {
+        try {
+          ajv.removeSchema(id);
+        } catch {
+          // Ignore cleanup errors and preserve the original compile failure.
+        }
+      }
+    }
+    throw error;
+  }
+  if (cacheable) {
     compiledSchemaCache.set(schema, compiled);
   }
   return compiled;

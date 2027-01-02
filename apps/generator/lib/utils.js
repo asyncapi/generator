@@ -24,7 +24,10 @@ utils.readDir = util.promisify(fs.readdir);
 
 utils.exists = async (path) => {
   try {
-    await fs.promises.stat(path, fs.constants.F_OK);
+    // F_OK is an access mode for fs.access, not a stat option: passing it to
+    // fs.stat throws ERR_INVALID_ARG_TYPE, which was caught below and made every
+    // path look missing.
+    await fs.promises.access(path, fs.constants.F_OK);
     return true;
   } catch (error) {
     // File does not exist.

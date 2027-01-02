@@ -72,11 +72,11 @@ describe('Utils', () => {
     });
 
     it('should return true if file exists', async () => {
-      jest.spyOn(fs.promises, 'stat').mockResolvedValueOnce({});
+      jest.spyOn(fs.promises, 'access').mockResolvedValueOnce();
 
       const exists = await utils.exists('existing-file');
 
-      expect(fs.promises.stat).toHaveBeenCalledWith(
+      expect(fs.promises.access).toHaveBeenCalledWith(
         'existing-file',
         fs.constants.F_OK
       );
@@ -86,12 +86,12 @@ describe('Utils', () => {
     it('should return false if file does not exist', async () => {
       const error = new Error('File not found');
 
-      jest.spyOn(fs.promises, 'stat').mockRejectedValueOnce(error);
+      jest.spyOn(fs.promises, 'access').mockRejectedValueOnce(error);
       jest.spyOn(log, 'debug').mockImplementation(() => {});
 
       const exists = await utils.exists('non-existing-file');
 
-      expect(fs.promises.stat).toHaveBeenCalledWith(
+      expect(fs.promises.access).toHaveBeenCalledWith(
         'non-existing-file',
         fs.constants.F_OK
       );
@@ -101,6 +101,18 @@ describe('Utils', () => {
       );
 
       expect(exists).toBe(false);
+    });
+
+    // Regression test for #2321: exercises the real fs, without mocking, so that
+    // passing F_OK as a stat option (which throws ERR_INVALID_ARG_TYPE and made
+    // every path look missing) would fail here.
+    it('reports a real existing file as present', async () => {
+      expect(await utils.exists(__filename)).toBe(true);
+    });
+
+    it('reports a real missing file as absent', async () => {
+      jest.spyOn(log, 'debug').mockImplementation(() => {});
+      expect(await utils.exists(`${__filename}.does-not-exist`)).toBe(false);
     });
   });
 

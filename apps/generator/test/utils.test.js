@@ -4,6 +4,8 @@ const path = require('path');
 const Generator = require('../lib/generator');
 const log = require('loglevel');
 const utils = jest.requireActual('../lib/utils');
+// Captured before the #getTemplateDetails tests reassign the property on the module.
+const realIsFileSystemPath = utils.isFileSystemPath;
 
 const logMessage = require('./../lib/logMessages.js');
 
@@ -63,6 +65,36 @@ describe('Utils', () => {
       resolveFrom.__resolveFromValue = undefined;
       const result = utils.getTemplateDetails(templateNpmName, 'package.json');
       expect(result).toStrictEqual(undefined);
+    });
+  });
+
+  describe('#isFileSystemPath', () => {
+    const originalSep = path.sep;
+
+    afterEach(() => {
+      path.sep = originalSep;
+    });
+
+    it('recognizes absolute and home-relative paths', () => {
+      expect(realIsFileSystemPath(path.resolve('./template'))).toBe(true);
+      expect(realIsFileSystemPath('~/template')).toBe(true);
+    });
+
+    it('recognizes POSIX-style relative paths when the OS separator is a backslash (Windows)', () => {
+      path.sep = '\\';
+      expect(realIsFileSystemPath('./test/test-templates/react-template')).toBe(true);
+      expect(realIsFileSystemPath('../react-template')).toBe(true);
+    });
+
+    it('recognizes native Windows relative paths', () => {
+      path.sep = '\\';
+      expect(realIsFileSystemPath('.\\react-template')).toBe(true);
+      expect(realIsFileSystemPath('..\\react-template')).toBe(true);
+    });
+
+    it('treats a bare npm package name as not a filesystem path', () => {
+      expect(realIsFileSystemPath('@asyncapi/html-template')).toBe(false);
+      expect(realIsFileSystemPath('react-template')).toBe(false);
     });
   });
 

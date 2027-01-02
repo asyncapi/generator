@@ -41,6 +41,10 @@ utils.exists = async (path) => {
  */
 utils.isFileSystemPath = (string) => {
   return path.isAbsolute(string)
+    // POSIX-style relative paths, which stay valid when the OS separator is a
+    // backslash (e.g. on Windows, where `path.sep` is `\`).
+    || string.startsWith('./')
+    || string.startsWith('../')
     || string.startsWith(`.${path.sep}`)
     || string.startsWith(`..${path.sep}`)
     || string.startsWith('~');

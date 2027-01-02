@@ -104,8 +104,7 @@ describe('Utils', () => {
     });
 
     // Regression test for #2321: exercises the real fs, without mocking, so that
-    // passing F_OK as a stat option (which throws ERR_INVALID_ARG_TYPE and made
-    // every path look missing) would fail here.
+    // passing F_OK as a stat option fails here on Node.js releases that reject it.
     it('reports a real existing file as present', async () => {
       expect(await utils.exists(__filename)).toBe(true);
     });

@@ -24,9 +24,8 @@ utils.readDir = util.promisify(fs.readdir);
 
 utils.exists = async (path) => {
   try {
-    // F_OK is an access mode for fs.access, not a stat option: passing it to
-    // fs.stat throws ERR_INVALID_ARG_TYPE, which was caught below and made every
-    // path look missing.
+    // F_OK is an access mode for fs.access, not a stat option: recent Node.js 26
+    // releases throw ERR_INVALID_ARG_TYPE when it is passed to fs.stat.
     await fs.promises.access(path, fs.constants.F_OK);
     return true;
   } catch (error) {
